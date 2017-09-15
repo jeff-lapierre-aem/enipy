@@ -84,7 +84,7 @@ class FeedParser():
         if self.feedType ==1: self.compress()
         self.makefolder(filename)
         self.openSocket()
-        t_end = time.time() + 60 * 60 + 10
+        t_end = time.time() + 60 * 60
         while time.time() < t_end:
             try:
                 with open(filename + ("flash-" if self.feedType == 1 else "pulse-" ) 
