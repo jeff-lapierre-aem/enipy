@@ -29,7 +29,6 @@ import time
 import os
 import shutil
 import threading
-import gzip
 
 """ Partner ID declaration for flash and the pulse feed """
 partnerId = {"flash" : "D752DB5B-D818-4DA0-A371-FAF73A4E1326",
@@ -71,28 +70,25 @@ class FeedParser():
             self.ipband = (self.ipband + 1) % len(self.ip)
             self.openSocket()
 
-    def compress(self,filename):
-        self.makefolder(filename)
-        now = time.time() 
-        twodays_ago = now - 60*60*24
-        for root, dirs, files in os.walk(filename):
-            for file in files:
-                if file.endswith(".txt") and os.path.getctime(root + file) < twodays_ago:
-                    with open(root + file, 'rb') as f_in:
-                        with gzip.open(root + file + ".gz", 'wb') as f_out:
-                            shutil.copyfileobj(f_in, f_out)
-                    os.remove(root + file)
-                    
+    def compress(self):
+        self.makefolder(os.path.expanduser('~') + "/feed")
+        dirs = os.listdir(os.path.expanduser('~') + "/feed")
+        for dir in dirs:
+            if dir != ("feed-" + str(time.strftime("%d-%m-%Y"))) and os.path.isdir(os.path.expanduser('~') + "/feed/"
+                                                                                   + dir):
+                shutil.make_archive((os.path.expanduser('~') + "/feed/" + dir),
+                                    'zip',(os.path.expanduser('~') + "/feed/" + dir))
+                shutil.rmtree(os.path.expanduser('~') + "/feed/" + dir)
                     
     def run(self,filename):
-        if self.feedType ==1: self.compress(os.path.expanduser('~') + "/feed/")
+        if self.feedType ==1: self.compress()
         self.makefolder(filename)
         self.openSocket()
         t_end = time.time() + 60 * 60 + 10
         while time.time() < t_end:
             try:
                 with open(filename + ("flash-" if self.feedType == 1 else "pulse-" ) 
-                          + str(time.strftime("%d-%m-%Y-%H")) + ".txt", "a+") as f:
+                          + str(time.strftime("%H")) + ".txt", "a+") as f:
                     f.write(self.get_packet().decode('utf-8'))
             except:
                 flash() if self.feedType == 1 else pulse()
@@ -106,13 +102,13 @@ class FeedParser():
 def flash():
     feed1 = FeedParser(id=partnerId['flash'], format=1, type=1)
     while True:
-        feed1.run(os.path.expanduser('~') + "/feed/")
+        feed1.run(os.path.expanduser('~') + "/feed/feed-" + str(time.strftime("%d-%m-%Y")) + "/flash/")
 
         
 def pulse():
     feed2 = FeedParser(id=partnerId['pulse'], format=1, type=2)
     while True:
-        feed2.run(os.path.expanduser('~') + "/feed/")
+        feed2.run(os.path.expanduser('~') + "/feed/feed-" + str(time.strftime("%d-%m-%Y")) + "/pulse/")
         
 """ Multithreading to simentaousely download the flash and the pulse feed in a seperate files"""
 def Main():
