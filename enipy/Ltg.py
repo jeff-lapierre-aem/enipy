@@ -10,44 +10,12 @@ try: basestring
 except NameError: 
     basestring = (str, bytes)
     
-# from common import *
-from common import epoch2timeStamp, timeStamp2epochnano
+from .common import epoch2timeStamp, timeStamp2epochnano
+from .Station import Station
 
 #basic python libraries
 import struct, datetime, json, time
 import numpy as np
-
-
-class Station ( ):
-    '''
-    Class that holds information about a single sensor,
-    Included in here are some numbers to help with determining the 'quality' of the 
-    sensor (threshold and signal).  These are used to determine which sensors to 
-    look at for each cell.
-
-    Parameters
-    ----------
-    lat : int
-        latitiude
-    lon : int
-        longitude
-    alt : int
-        altitude,
-    gpsVisibility : boolean
-        Value for settings the value for stations tracking satellites
-
-    Returns
-    -------
-    None
-        This class has only a single constructor object
-    '''
-    def __init__( self, ID, lat, lon, alt=0, gpsVisibility=True):
-        self.ID  = ID
-        self.lat = lat
-        self.lon = lon
-        self.alt = alt
-        self.gpsVisibility = gpsVisibility
-        self.pt  = lat,lon,alt #this is convenient for passing the location to a distance function
 
 class LtgCatalogHeader( ):
     '''
