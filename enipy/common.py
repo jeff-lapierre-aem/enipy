@@ -1,6 +1,6 @@
 import time, calendar
 import numpy as np
-
+from .constants import *
 
 def median( arr ):
     #don't sort in place, python has pointer
