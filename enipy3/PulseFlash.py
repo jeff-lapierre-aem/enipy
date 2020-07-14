@@ -11,10 +11,10 @@ except NameError:
     basestring = (str, bytes)
     
 # from common import *
-from .common import epoch2timeStamp, timeStamp2epochnano
+from .common import epoch2timestamp, timestamp2epochnano
 
 #basic python libraries
-import struct, datetime, json, time
+import struct, datetime, json, time, ast
 import numpy as np
 
 class Pulse( ):
@@ -23,13 +23,37 @@ class Pulse( ):
     'flash' is made up of many 'pulses'.  
     """
 
-    def __init__( self, messageString=None, version=3, format='ascii' ):
+    #alt keys provides a mapping of various alternative forms of values into a standardized form
+    #the standard form is always then available in the pulse object
+    _altKeys = {     'time'         :'timeStamp',
+                     'longitude'    :'lon',
+                     'latitude'     :'lat',
+                     'peakcurrent'  :'amplitude',
+                     'numbersensors':'numsensors',
+                     'icHeight'     :'altitude',
+                     'ulLatitude'   :'minlatitude',
+                     'ulLongitude'  :'minlongitude',
+                     'lrLatitude'   :'maxlatitude',
+                     'lrLongitude'  :'maxlongitude',
+                     'minor'		:'eeminor',
+                     'minoraxis'    :'eeminor',
+                     'major'        :'eemajor',
+                     'majoraxis'    :'eemajor',
+                     'bearing'      :'eebearing',
+                     'height'       :'altitude',
+                     'peak_current' :'amplitude',
+                     'ic_height'    :'altitude',
+                     'ic_multiplicity':'icmultiplicity', 
+                     'cg_multiplicigy':'cgmultiplicity',
+                     'number_of_sensors':'numsensors'}
+
+    def __init__( self, messageString=None, version=3, format='ascii', header=None ):
         '''
         initializes pulse instance
         input:
             messageString   the string to decode
             version         2 or 3, the version of lxdatafeed
-            format          'ascii' or 'binary'
+            format          'ascii', 'binary', 'csv', 'json', 'flat'
             '''
 
         # store the initializing string, just in case
@@ -50,6 +74,7 @@ class Pulse( ):
         self.eemajor   = None   #error ellipse major axis, in km
         self.eeminor   = None   #error ellipse minor axis, in km 
         self.eebearing = None   #error ellipse bearing in degrees
+        self.header    = header.strip()
 
         #do we have a message string to decode?
         if self.messageString is None:
@@ -69,10 +94,42 @@ class Pulse( ):
                 self._decode_v3binary()
             else:
                 raise ValueError( 'Pulse.__init__: Unknown pulse version %s - can not decode'%repr(self.version))
+        elif self.format == 'csv':
+            if header is not None:
+                self._decode_csv( )
+            #otherwise we have some built in headers based on the version
+            elif self.version == 1:
+                self.header = 'type,timestamp,latitude,longitude,peakcurrent,icheight,numbersensors,majoraxis,minoraxis,bearing'
+                self._decode_csv( )
         else:
             ###
             # I don't know what format this is
             raise ValueError('Pulse.__init__: unknown format: %s - can not decode'%repr(self.format))
+
+    def _decode_csv( self ):
+        if self.header is None:
+            #we don't know what field goes where, how'd this happen?
+            raise Exception ('Pulse._decide_csv: header fields not set for csv decoding' )
+        
+        header = self.header.split( ',' )
+        messageFields = self.messageString.split(',' )
+        if len(header) != len(messageFields):
+            raise Exception ('Pulse._decode_csv: header and message do not match')
+        
+        for i in range( len(header) ):
+            #convert to a number, using a simple try except block
+            try:
+                #ask is a way of safely evaluating a literal.
+                #this will act to guess the type of the string value
+                value = ast.literal_eval( messageFields[i].strip() )
+            except:
+                #if ast raised an error, it must be a string.  this is usually a timestamp
+                value = messageFields[i].strip()
+
+            setattr( self, header[i].strip().lower(), value )
+        
+        self._update_special_attributes()
+
 
     def _decode_v2ascii( self ):
         '''
@@ -223,13 +280,17 @@ class Pulse( ):
         Updates a small number of special fields which don't come directly 
         from the feed message string
         '''
-        #json peculiarities:
-        #height, is names 'icheight'
-        if hasattr( self, 'icheight' ):
-            self.height = self.icheight
-        #timestamp is name time
-        if hasattr( self, 'time' ):
-            self.timestamp = self.time
+        for key in self._altKeys:
+            if hasattr( self, key ):
+                #set the standardized version
+                setattr( self, self._altKeys[key], getattr( self, key) )
+        # #json peculiarities:
+        # #height, is names 'icheight'
+        # if hasattr( self, 'icheight' ):
+        #     self.height = self.icheight
+        # #timestamp is name time
+        # if hasattr( self, 'time' ):
+        #     self.timestamp = self.time
 
         #convert timestamp to epoch and nano, or vice versa (depending on binary or ascii)
         if self.epoch is None:

@@ -150,7 +150,7 @@ def spherical_bearing( pt1, pt2 ):
 
 ########################################################################
 # Time Functions   
-def epoch2timeStamp( t ):
+def epoch2timestamp( t ):
     '''
     This method is used to convert the epoch to the Time stamp
 
@@ -165,7 +165,7 @@ def epoch2timeStamp( t ):
     S = time.strftime( '%Y-%m-%dT%H:%M:%S', time.gmtime( t ) )
     return S
 
-def timeStamp2epochnano( timeStamp ):
+def timestamp2epochnano( timeStamp ):
     '''
     This method converts a timeStamp is a reasonable YearMonthDayHourMinuteSecond format into
     linux time (Seconds since 1970)

@@ -69,7 +69,6 @@ import ast
 
 #local import
 from .PulseFlash import Flash, Pulse
-from .common import epoch2timeStamp, timeStamp2epochnano
 
 DEBUGGING = False
 

@@ -10,7 +10,6 @@ try: basestring
 except NameError: 
     basestring = (str, bytes)
     
-from .common import epoch2timeStamp, timeStamp2epochnano
 from .Station import Station
 
 #basic python libraries
