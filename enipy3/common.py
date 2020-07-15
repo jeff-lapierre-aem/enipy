@@ -193,3 +193,20 @@ def timestamp2epochnano( timeStamp ):
 
     #return epoch seconds, and nano seconds back
     return calendar.timegm( time.strptime( strippedString[:14], '%Y%m%d%H%M%S' ) ), int( strippedString[14:] )
+
+########################################################################
+# Python 3 idiocy functions
+# the move to python 3 means that strings are sometimes not strings, and
+# things are done with special classes which could be done with normal 
+# base classes.  Sometimes extra helper functions are needed which 
+# weren't needed before.  All in the name of 'progress' or something
+def string( S ):
+    #python3 now has bytes and unicode.  
+    #text pulled from normal ascii is now automatically converted to unicode
+    #text coming from binary data stays 1byte ascii
+    #the types are incompatible with each other, True state don't work, concatinate doens't work, etc
+    #here, we unify around unicode strings
+    if isinstance( S, bytes ):
+        return S.decode()
+    else:
+        return S

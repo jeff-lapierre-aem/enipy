@@ -11,6 +11,7 @@ except NameError:
     basestring = (str, bytes)
     
 from .Station import Station
+from .common import string
 
 #basic python libraries
 import struct, datetime, json, time
@@ -25,7 +26,8 @@ class LtgCatalogHeader( ):
         self.size = size
         self.magic = magic
         self.version = version
-        self.stationID = stationID
+        #stupid python 3 unicode strings bs
+        self.stationID = string( stationID )
         self.epoch = epoch
 
 class LtgFile( ):
@@ -139,7 +141,7 @@ class LtgFile( ):
             # so, we'll catch the cases where that's not true
             if (version == [1,9,0]) or (version[0] != 1):
                 #we can still decode the stationID, but nothing more
-                stationID = f.read( 10 ).strip()
+                stationID = string( f.read( 10 ).strip() )
                 ###
                 # usually these files are the GPS data that the sensors send back, 
                 # there might maybe be 1 or 2 stations with very very old firmware versions
@@ -175,7 +177,7 @@ class LtgFile( ):
                 continue
             
             #in all other cases, we can do a little bit extra decoding of use
-            stationID       = f.read( 10 ).strip()  #these are byte strings
+            stationID       = string( f.read( 10 ).strip() ) #these are byte strings
             epoch,          = struct.unpack( '>I', f.read(4) )
 
             #keep up on the baseTime
@@ -321,7 +323,7 @@ class LtgPacket( ):
             nTotalLen = 4 + 154 + 78
         else:
             return False
-        self.stationID = (self.messageStr[4:14]).strip().decode()
+        self.stationID = string ( (self.messageStr[4:14]).strip() )
         
         lengthTobeExtracted = nTotalLen - rawDataIndex
         S = self.messageStr[14:lengthTobeExtracted]
@@ -383,7 +385,7 @@ class LtgPacket( ):
         but it does tend to be too long
         '''
         S = self.messageStr
-        self.stationID = (S[4:14]).strip().decode()
+        self.stationID = string( (S[4:14]).strip() )
         
         #next are a bunch of numbers
         self.epoch,         = struct.unpack( '>I', S[14:18] )
@@ -442,7 +444,7 @@ class LtgPacket( ):
         '''
         # get the string input, 
         S = self.messageStr 
-        self.stationID = (S[4:14]).strip().decode()
+        self.stationID = string( (S[4:14]).strip() )
         
         #next are a bunch of numbers
         self.epoch,         = struct.unpack( '>I', S[14:18] )
@@ -745,7 +747,7 @@ class LtgPacket( ):
         '''
 
         S = self.messageStr
-        self.stationID = (S[4:14]).strip().decode()
+        self.stationID = string( (S[4:14]).strip() )
 
         #next are a bunch of numbers
         self.epoch,         = struct.unpack( '>I', S[14:18] )
