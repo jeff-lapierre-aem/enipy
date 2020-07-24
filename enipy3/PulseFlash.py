@@ -14,8 +14,153 @@ except NameError:
 from .common import epoch2timestamp, timestamp2epochnano
 
 #basic python libraries
-import struct, datetime, json, time, ast
+import struct, datetime, json, time, ast, os
 import numpy as np
+
+class Report( ):
+    """Report
+    This is a memory efficient collection of pulses or flashes (not both)
+
+    Note, this is largely a class wrapper around a np.ndarray.  It's not as fancy as, say, 
+    a dataframe, but it's not too bad.  
+    """
+    _altKeys = {     'time'         :'timeStamp',
+                     'longitude'    :'lon',
+                     'latitude'     :'lat',
+                     'peakcurrent'  :'amplitude',
+                     'numbersensors':'numsensors',
+                     'icHeight'     :'altitude',
+                     'ulLatitude'   :'minlatitude',
+                     'ulLongitude'  :'minlongitude',
+                     'lrLatitude'   :'maxlatitude',
+                     'lrLongitude'  :'maxlongitude',
+                     'minor'		:'eeminor',
+                     'minoraxis'    :'eeminor',
+                     'major'        :'eemajor',
+                     'majoraxis'    :'eemajor',
+                     'bearing'      :'eebearing',
+                     'height'       :'altitude',
+                     'peak_current' :'amplitude',
+                     'ic_height'    :'altitude',
+                     'ic_multiplicity':'icmultiplicity', 
+                     'cg_multiplicigy':'cgmultiplicity',
+                     'number_of_sensors':'numsensors'}
+    
+    def __init__( self, inputPath=None, format=None):
+        if inputPath is None:
+            self.inputPath = None
+        elif isinstance( inputPath, basestring ):
+            #this must be a path
+            if os.path.exists( inputPath ):
+                self.inputPath = inputPath
+        else:
+            raise Exception( 'Report.__init__: Error, input inputPath %s does not appear to be like a file'%repr(inputPath) )
+        
+        #initialization
+        self._arr = None
+        self.inputPath = inputPath
+        #I want the format string to be all lower case, for later truth tests.  
+        if format is not None:
+            self.format = format.lower()
+        else:
+            self.format = format
+
+        #load data?
+        if self.inputPath is not None:
+            #state files
+            if self.inputPath[-5:]=='state':
+                self.load_state( self.inputPath )
+
+    def load_state(self, inFile ):
+        
+        #load the array
+        #this is done with a memmap, talk about low tech
+        arr = np.memmap( inFile, dtype='double', mode='r' )
+        
+        #get the shape out of the header
+        shape = arr[:2].astype(int)
+
+        ###
+        # get type information from the array
+        # in state files, this is stupid simple
+        if shape[1] == 15:
+            #flash
+            if self.format is not None and self.format != 'flash':
+                #we got an issue
+                raise Exception( 'Report.load_state: Error, state file format (flash) does not match report format (%s)'%self.format )
+            self.format='flash'
+        elif shape[1] == 10:
+            if self.format is not None and self.format != 'pulse':
+                #we got an issue
+                raise Exception( 'Report.load_state: Error, state file format (pulse) does not match report format (%s)'%self.format )
+            self.format='pulse'
+
+        #copy this into memory
+        self._arr = np.zeros( shape )
+        self._arr[:] = arr[shape[1]:].reshape( shape )
+        
+        #update things, this will set all the correct values
+        self.update()
+
+    def truncate( self, m ):
+        #m is either a mask, or an int
+        if isinstance( m, int ):
+            #it's a number, cut off the first m entries in the array
+            self._arr = self._arr[m:]
+        elif isinstance( m, (list, np.ndarray) ):
+            #it's a mask, probably
+            try:
+                self._arr = self._arr[m]
+            except:
+                raise ValueError('Report.truncate: Error, invalid mask')
+        else:
+            raise ValueError('Report.truncate: Error, Truncate takes an int or a mask')
+        
+        #update the helper arrays
+        self.update()
+
+    def update(self):
+        #this sets the helper strings
+        if self.format is None:
+            #then no data could have been set yet, just return
+            return None
+        
+        #clear my attributes
+        for k in self._altKeys:
+            if k in dir(self):
+                delattr( self, k )
+        
+        self.type      = self._arr[:,0]
+        self.time      = self._arr[:,1]
+        self.lat       = self._arr[:,2]
+        self.lon       = self._arr[:,3]
+        self.amplitude = self._arr[:,4]
+        self.height    = self._arr[:,5]
+        self.numsensors= self._arr[:,6]
+        
+        # now things get strType specific
+        if self.format == 'flash':
+            self.icmultiplicity = self._arr[:,7]
+            self.cgmultiplicity = self._arr[:,8]
+            self.starttime      = self._arr[:,9]
+            self.endtime        = self._arr[:,10]
+            self.minlatitude     = self._arr[:,11]
+            self.minlongitude    = self._arr[:,12]
+            self.maxlatitude     = self._arr[:,13]
+            self.maxlongitude    = self._arr[:,14]
+        elif self.format == 'pulse':
+            self.eemajor        = self._arr[:,7]
+            self.eeminor        = self._arr[:,8]
+            self.eebearing	    = self._arr[:,9]
+        else:
+            raise Exception( 'Report.update: Error, unkown report format %s'%self.format)
+
+        # alternate namings
+        for key in self._altKeys:
+            if hasattr( self, key ):
+                #set the standardized version
+                setattr( self, self._altKeys[key], getattr( self, key) )
+
 
 class Pulse( ):
     """Pulse
@@ -325,6 +470,14 @@ class Pulse( ):
         S += (' %3.1f,' %self.eeminor   ).rjust(8)
         S += (' %3.1f ' %self.eebearing ).rjust(8)
         return S
+
+    # def serialize( self, version=self.version, format=self.format ):
+    #     #the easy case, and also a common case
+    #     if version==self.version and format==self.format:
+    #         return self.messageString
+
+    #     #otherwise, we're doing a format conversion
+    #     raise NotImplementedError( 'format conversion during serialization not implemented yet' )
 
 class Flash( ):
     '''

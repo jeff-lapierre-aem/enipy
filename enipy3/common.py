@@ -36,24 +36,19 @@ def pythagorean_distance( pt1, pt2 ):
     lat1 = pt1[0]*pi/180
     lat2 = pt2[0]*pi/180
     lon1 = pt1[1]*pi/180
-    lon2 = pt2[1]*pi/180  
+    lon2 = pt2[1]*pi/180    
 
     F = (lat1+lat2)/2
-    #these are the trig functions we need
-    cosf = cos(F)
-    sinf = sin(F)
-    #these are trig identities, multiple angle formula
-    #i'm being particular and avoiding power functions, because that's slower
-    cos2f = cosf*cosf - sinf*sinf
-    cos3f = cosf*cosf*cosf - 3*cosf*sinf*sinf
-    cos4f = cosf*cosf*cosf*cosf - 6*cosf*cosf*sinf*sinf + sinf*sinf*sinf*sinf
-    cos5f = cosf*cosf*cosf*cosf - 10*cosf*cosf*cosf*sinf*sinf +  5*cosf*sinf*sinf*sinf*sinf
+    G = (lat1-lat2)/2
+    L = (lon1-lon2)/2
+    
+    #use pythagorean approximation, it's less accurate but good enough
 
-    KPD_lat = 111.13209-0.56605*cos2f+0.0012*cos4f
-    KPD_lon = 111.41513*cosf-0.09455*cos3f+0.00012*cos5f
+    KPD_lat = 111.13209-0.56605*cos(2*F)+0.0012*cos(4*F)
+    KPD_lon = 111.41513*cos(F)-0.09455*cos(3*F)+0.00012*cos(5*F)
 
     rng = np.sqrt( (KPD_lon*(lon1-lon2)*180/np.pi)**2 + (KPD_lat*(lat1-lat2)*180/np.pi)**2 )
-    return rng*1000  
+    return rng*1000
 
 def oblate_distance( pt1, pt2, ):
     '''
