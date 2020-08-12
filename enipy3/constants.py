@@ -11,3 +11,12 @@ R_EARTH_EQUA = 6378137
 EARTH_FLATTENING = 0.0033528599338647
 ARC_EARTH    = 111195  #meters/degree
 Z0           = 377. #Impedance of free space
+
+
+#related to the peak finder for ltg messages
+DECIMATED_PEAKS_CONTINUITY      = 40000 #require this much deadtime before allowing a new peak
+DECIMATED_PEAKS_AMPLITUDE_FACTOR = 1.50
+DECIMATED_PEAKS_MAX_LENGTH       = 10
+DECIMATED_PEAKS_NOISE_REJECTION_FACTOR = 1.50
+# HF_PEAKS_CONTINUITY   = 40000
+PEAKS_THRESHOLD_FACTOR= 0

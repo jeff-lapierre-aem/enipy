@@ -12,6 +12,7 @@ except NameError:
     
 from .Station import Station
 from .common import string
+from .constants import *
 
 #basic python libraries
 import struct, datetime, json, time
@@ -263,6 +264,7 @@ class LtgPacket( ):
         #initialize some the of variable we check.  There are not always present, 
         #but frequently get checked for.  Putting in default values is convenient
         self.hf      = None
+        self.hfPeaks = None
         self.lf      = None
         self.toga    = None 
 
@@ -279,6 +281,81 @@ class LtgPacket( ):
         # I'm not sure why you'd ever not want to do this
         if decode:
             self.decode()
+
+    def find_peaks( self ):
+        '''
+        This method is used for identifying the peaks from the Ltg packets
+
+        Additional Information
+        ----------------------
+        This started as a simple peak finder,
+        It's not so simple any more.
+        There are 2 peak sets that it finds,
+        peak - is a low rate of peaks,
+        hfPeaks- is a much higher rate of peaks
+        both are Nx2 arrays of time, amplitude values
+        '''
+
+        #do we have HF data to work with?
+        if self.hf is None:
+            return
+        #get the length of the HF array
+        N = len( self.hf )
+        if N < 3:
+            #less than 3 samples means no maxima/minima
+            return
+
+        #initialization
+        hfPeaks     = []
+        lastMin     = self.hf[0]
+        lastMax     = self.hf[0]
+        lastPeak    = [-1000000, 0]
+        hfAmplitude = 0
+
+        #loop over samples
+        for i in range( 1, N ):
+            #going up?
+            if self.hf[i,1] > lastMax[1]:
+                lastMax = self.hf[i]
+            #going down?
+            if self.hf[i,1] < lastMin[1]:
+                lastMin = self.hf[i]
+            #continuity
+            if self.hf[i,0] - lastPeak[0] < DECIMATED_PEAKS_CONTINUITY:
+                #update the timestamp
+                lastPeak[0] = self.hf[i,0].copy()
+
+            #update the amplitude
+            if abs(lastMax[1]) > hfAmplitude:
+                hfAmplitude = abs(lastMax[1])
+            if abs(lastMin[1]) > hfAmplitude:
+                hfAmplitude = abs(lastMin[1])
+
+            #is the last maximum a peak?
+            if lastMax[1] - self.hf[i,1] > PEAKS_THRESHOLD_FACTOR*self.hfThreshold and lastMax[1]-lastPeak[1] > PEAKS_THRESHOLD_FACTOR*self.hfThreshold:
+                #apparently we're going down and it was!
+                hfPeaks.append( lastMax )
+
+                lastPeak = lastMax.copy()
+                lastMin  = self.hf[i] 
+                lastMax  = self.hf[i]
+
+            #is the last minimum a peak?
+            elif self.hf[i,1] - lastMin[1] > PEAKS_THRESHOLD_FACTOR*self.hfThreshold and lastPeak[1] - lastMin[1] > PEAKS_THRESHOLD_FACTOR*self.hfThreshold:
+                #apparently we're going down and it was!
+                hfPeaks.append( lastMin )
+
+                lastPeak = lastMin.copy()
+                lastMin  = self.hf[i] 
+                lastMax  = self.hf[i]
+
+        #the numpy arrays used here allow me to slice the hf data in convenient ways.
+        #the data isn't mutable (it won't change), using a normal 2d array also makes sense 
+        if len( hfPeaks ) > 0:
+            self.hfPeaks = np.array( hfPeaks )
+        else:
+            self.hfPeaks = None
+        self.hfAmplitude = hfAmplitude
 
     def decode( self ):
         '''
