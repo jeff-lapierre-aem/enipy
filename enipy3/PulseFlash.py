@@ -46,7 +46,7 @@ class Report( ):
                      'cg_multiplicigy':'cgmultiplicity',
                      'number_of_sensors':'numsensors'}
     
-    def __init__( self, inputPath=None, format=None):
+    def __init__( self, inputPath=None, grouping=None):
         if inputPath is None:
             self.inputPath = None
         elif isinstance( inputPath, basestring ):
@@ -59,11 +59,11 @@ class Report( ):
         #initialization
         self._arr = None
         self.inputPath = inputPath
-        #I want the format string to be all lower case, for later truth tests.  
-        if format is not None:
-            self.format = format.lower()
+        #I want the grouping string to be all lower case, for later truth tests.  
+        if grouping is not None:
+            self.grouping = grouping.lower()
         else:
-            self.format = format
+            self.grouping = grouping
 
         #load data?
         if self.inputPath is not None:
@@ -85,15 +85,15 @@ class Report( ):
         # in state files, this is stupid simple
         if shape[1] == 15:
             #flash
-            if self.format is not None and self.format != 'flash':
+            if self.grouping is not None and self.grouping != 'flash':
                 #we got an issue
-                raise Exception( 'Report.load_state: Error, state file format (flash) does not match report format (%s)'%self.format )
-            self.format='flash'
+                raise Exception( 'Report.load_state: Error, state file grouping (flash) does not match report grouping (%s)'%self.grouping )
+            self.grouping='flash'
         elif shape[1] == 10:
-            if self.format is not None and self.format != 'pulse':
+            if self.grouping is not None and self.grouping != 'pulse':
                 #we got an issue
-                raise Exception( 'Report.load_state: Error, state file format (pulse) does not match report format (%s)'%self.format )
-            self.format='pulse'
+                raise Exception( 'Report.load_state: Error, state file grouping (pulse) does not match report grouping (%s)'%self.grouping )
+            self.grouping='pulse'
 
         #copy this into memory
         self._arr = np.zeros( shape )
@@ -118,6 +118,88 @@ class Report( ):
         
         #update the helper arrays
         self.update()
+
+    def append( self, ob, update=True ):
+        #ob might be a list of obs
+        if isinstance( ob, list ):
+            for subOb in ob:
+                self.append( subOb, update=False )
+            # update the helper arrays
+            if update:
+                self.update()
+            return
+        #ob might be another report
+        elif isinstance( ob, Report ):
+            
+            if self._arr is None:
+                #we don't have any data yet.  Probably we should just copy the data over
+                if self.grouping is None or self.grouping == ob.grouping:
+                    #we don't have any data, just copy data from the other report over
+                    self.strType = ob.strType
+                    self._arr = ob._arr.copy()
+                else:
+                    raise Exception( 'Attempting to append Report of grouping %s to Report to grouping %s'%(ob.grouping, self.grouping) )
+            elif self.grouping is not None and self.grouping == ob.grouping:
+                #we do have data
+                N = ob._arr.shape
+                s = self._arr.shape
+                
+                #double check that they're compatible
+                if s[1] != N[1]:
+                    #not sure how this can happen, but it just did
+                    raise Exception ('%s is incompatible'%repr( ob ) )
+                
+                # the helper arrays are referencing the memory in the 
+                # array.  We'll update them in a second, so for now
+                # we'll ignore the refcheck at our own peril				
+                self._arr.resize( [s[0]+N[0], s[1]], refcheck=False )
+                #hopefully I counted the length correctly
+                self._arr[s[0]:] = ob._arr
+            else:
+                raise Exception ('%s is incompatible'%repr( ob ) )
+    
+        elif self.grouping is None:
+            #then we haven't created the array yet
+            if isinstance( ob, Pulse):
+                self.grouping = 'pulse'
+            elif isinstance( ob, Flahs ):
+                if self.comboAs == 'pulse':
+                    self.grouping = 'pulse'
+                else:
+                    self.grouping = 'flash'
+
+            arr = self.decode( ob )
+            N = arr.shape[0]
+            self._arr = arr.reshape( [1,N] ).copy()
+
+        # for combo strings, we allow them to be cast as either flashes 
+        # or pulses, in which case the strTypes may not match
+        elif (ob.strType[1] == self.strType[1]) or \
+            (self.strType[1] == 'combo' and ob.strType[1] == self.comboAs):
+            # it's a compatable type Pulse or Flash ( I hope )
+
+            # first we need to expand the array, this is the fastest 
+            # way I've found to do it
+            if self._arr is not None:
+                s = self._arr.shape
+                # the helper arrays are referencing the memory in the 
+                # array.  We'll update them in a second, so for now
+                # we'll ignore the refcheck at our own peril
+                self._arr.resize( [s[0]+1, s[1]], refcheck=False )				
+                # the we assign the new value
+                self._arr[-1] = self.decode( ob )
+            else:
+                arr = self.decode( ob )
+                N = arr.shape[0]
+                self._arr = arr.reshape( [1,N] ).copy()
+        
+        else:
+            raise ValueError('%s is incompatible'%repr( ob ))
+        
+        # update the helper arrays
+        if update:
+            self.update()
+
 
     def update(self):
         #this sets the helper strings
@@ -219,7 +301,8 @@ class Pulse( ):
         self.eemajor   = None   #error ellipse major axis, in km
         self.eeminor   = None   #error ellipse minor axis, in km 
         self.eebearing = None   #error ellipse bearing in degrees
-        self.header    = header.strip()
+        self.header    = header 
+        if self.header is not None: self.header = self.header.strip()
 
         #do we have a message string to decode?
         if self.messageString is None:
@@ -246,6 +329,8 @@ class Pulse( ):
             elif self.version == 1:
                 self.header = 'type,timestamp,latitude,longitude,peakcurrent,icheight,numbersensors,majoraxis,minoraxis,bearing'
                 self._decode_csv( )
+        elif self.format == 'oneminute':
+            self._decode_oneminute( )
         else:
             ###
             # I don't know what format this is
@@ -274,6 +359,61 @@ class Pulse( ):
             setattr( self, header[i].strip().lower(), value )
         
         self._update_special_attributes()
+
+    def _decode_oneminute( self ):
+        """
+        This data format is legacy and not very good.  But it's used by 
+        the one-minute data-ingest routine, and the R&D archive.  
+        """
+        ###
+        #Fields
+        #    FlashPortionID,           Sequential number used by DB
+        #    FlashPortionGUID,         GUID for pulse
+        #    FlashGUID,                GUID for parent flash
+        #    Lightning_Time,           time object in DB, now just time in different format
+        #    Lightning_Time_String,    time stamp, accurate to 1ns
+        #    Latitude,                 float, degrees
+        #    Longitude,                float, degrees
+        #    Height,                   int, meters 
+        #    Stroke_Type,              0 = IC, 1 = CG.  Type 40 not explicit
+        #    Amplitude,                int, amperes
+        #    Stroke_Solution,          json (see below)
+        #    Offsets,                  string
+        #    Confidence,               int, 0-100, meaningless
+        #    LastModifiedTime,         timestamp
+        #    LastModifiedBy            "LtgInsertFlashPortion_pr"
+        #In general, this is a csv file.  But, the stroke solution and offsets both have ',' in them
+        #also, sometimes the stroke solution is truncated
+        #Stroke_Solution
+        #    "{"ee":{"maj":<float>,"min":<float>,"b":<float>},
+        #    "v":"1.0.0.0",
+        #    "ns":<int>,
+        #    "so":{"station_id":<int>,...}}"
+        #Offsets
+        #    "station_id=<int>,...,"
+        fields = self.messageString.split(',')
+        self.pulseGUID = fields[1]
+        self.flashGUID = fields[2]
+        self.lightningTime = fields[3]
+        self.timestamp = fields[4]
+        self.latitude  = float( fields[5] )
+        self.longitude = float( fields[6] )
+        self.altitude  = int( fields[7] )
+        self.type      = int( fields[8] )
+        self.peakcurrent = int( fields[9] )
+        #stroke solution, how far do we search?
+        #we key off the beginning and end of the json string
+        iStrokeSolution = 10
+        while fields[iStrokeSolution][-2:] != '}"':
+            iStrokeSolution += 1
+        self.strokeSolution = ','.join( fields[10:iStrokeSolution+1] )
+        #offsets - here we can count from the end
+        self.offsets = ','.join( fields[iStrokeSolution+1:-3] )
+        self.Confidence = fields[-3]
+        self.lastModifiedTime = fields[-2]
+        self.lastModifiedBy   = fields[-1]
+
+        self._update_special_attributes( )
 
 
     def _decode_v2ascii( self ):
