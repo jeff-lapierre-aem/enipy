@@ -296,7 +296,7 @@ class Pulse( ):
         self.epoch     = None   #unix epoch time - integer number of seconds since 1970
         self.nano      = None   #integer number of nanoseconds after the epoch 
         self.peakcurrent = None #in Amps
-        self.height    = None   #in meters above sealevel
+        self.altitude  = None   #in meters above sealevel
         self.numsensors= None   #the number of sensors which contributed to the solution
         self.eemajor   = None   #error ellipse major axis, in km
         self.eeminor   = None   #error ellipse minor axis, in km 
@@ -331,6 +331,8 @@ class Pulse( ):
                 self._decode_csv( )
         elif self.format == 'oneminute':
             self._decode_oneminute( )
+        elif self.format == 'edw1':
+            self._decode_edw1( )
         else:
             ###
             # I don't know what format this is
@@ -375,7 +377,7 @@ class Pulse( ):
         #    Latitude,                 float, degrees
         #    Longitude,                float, degrees
         #    Height,                   int, meters 
-        #    Stroke_Type,              0 = IC, 1 = CG.  Type 40 not explicit
+        #    Stroke_Type,              0 = CG, 1 = IC.  Type 40 not explicit
         #    Amplitude,                int, amperes
         #    Stroke_Solution,          json (see below)
         #    Offsets,                  string
@@ -392,15 +394,16 @@ class Pulse( ):
         #Offsets
         #    "station_id=<int>,...,"
         fields = self.messageString.split(',')
+        self.pulseID   = fields[0]
         self.pulseGUID = fields[1]
         self.flashGUID = fields[2]
         self.lightningTime = fields[3]
         self.timestamp = fields[4]
         self.latitude  = float( fields[5] )
         self.longitude = float( fields[6] )
-        self.altitude  = int( fields[7] )
+        self.altitude  = float( fields[7] )
         self.type      = int( fields[8] )
-        self.peakcurrent = int( fields[9] )
+        self.peakcurrent = float( fields[9] )
         #stroke solution, how far do we search?
         #we key off the beginning and end of the json string
         iStrokeSolution = 10
@@ -409,7 +412,8 @@ class Pulse( ):
         self.strokeSolution = ','.join( fields[10:iStrokeSolution+1] )
         #offsets - here we can count from the end
         self.offsets = ','.join( fields[iStrokeSolution+1:-3] )
-        self.Confidence = fields[-3]
+        self.numsensors = self.offsets.count('=')
+        self.confidence = fields[-3]
         self.lastModifiedTime = fields[-2]
         self.lastModifiedBy   = fields[-1]
 
@@ -482,7 +486,7 @@ class Pulse( ):
         #special fields (time)
         self._update_special_attributes( )
 
-    def _decode_v3ascii( self):
+    def _decode_v3ascii( self ):
         '''
         decode json pulse (string input in json format)
         '''
@@ -559,6 +563,50 @@ class Pulse( ):
 
         #special fields (time)
         self._update_special_attributes( )
+        
+    def _decode_edw1( self ):
+        """
+        This data format is used by engineering.
+        #In general, this is a csv file.  The stroke solution and offsets do not exist in this format.
+        """
+        ###
+        #Fields
+        #    PulseID,                  Sequential number used by DB
+        #    Timestamp,                time stamp, accurate to 1ns
+        #    Latitude,                 float, degrees
+        #    Longitude,                float, degrees
+        #    Altitude,                 int, meters
+        #    Type,                     0 = CG, 1 = IC.  Type 40 not explicit
+        #    Peak Current,             int, amperes
+        #    Confidence,               int, 0-100, meaningless
+        #    Number of sensors,        int, number of sensors that located the largest pulse
+        #    Error Ellipse Major Axis, float, km
+        #    Error Ellipse Minor Axis, float, km
+        #    Error Ellipse Bearing,    float, degrees clockwise from North
+        
+        
+        fields = self.messageString.split(',')
+        self.pulseID   = fields[0]
+        self.timestamp = fields[2]
+        self.latitude  = float( fields[3] )
+        self.longitude = float( fields[4] )
+        self.altitude  = float( fields[5] )
+        self.type      = int( fields[6] )
+        self.peakcurrent = float( fields[7] )
+        self.confidence = int(fields[8])
+        try:
+            self.numsensors = int(fields[9])
+            self.eemajor = float(fields[10])
+            self.eeminor = float(fields[11])
+            self.eebearing = float(fields[12])
+        except ValueError:
+            self.numsensors = 0
+            self.eemajor = 0
+            self.eeminor = 0
+            self.eebearing = 0
+
+        self._update_special_attributes( )
+
 
     def _update_special_attributes( self ):
         '''
@@ -585,7 +633,15 @@ class Pulse( ):
         elif self.timestamp is None:
             #generate the timestamp from the epoch and nano
             self.timestamp = epoch2timestamp( self.epoch ) + '.%09i'%self.nano
+    
+    def _serialize_oneminute( self ):
+        '''
+        Outputs a string with formating matching the 1-min files
+        '''        
+        row = [self.pulseID,self.pulseGUID,self.flashGUID,self.lightningTime,self.timestamp,str(self.latitude),str(self.longitude),str(self.altitude),str(self.type),str(self.amplitude),self.strokeSolution,self.offsets,str(self.confidence),self.lastModifiedTime,self.lastModifiedBy]
         
+        return ','.join(row)
+
     def printout(self):
         '''
         returns string of formatted decoded data
@@ -682,6 +738,8 @@ class Flash( ):
                 self._decode_v3binary()
             else:
                 raise ValueError( 'Flash.__init__: Unknown pulse version %s - can not decode'%repr(self.version))
+        elif self.format == 'edw1':
+            self._decode_edw1( )
         else:
             ###
             # I don't know what format this is
@@ -932,6 +990,57 @@ class Flash( ):
             pulse = Pulse( messageString=self.messageString[iPulse:iPulse+32], version=3, format='binary' )
             self.add_pulse( pulse )
             iPulse += 32
+    
+    def _decode_edw1( self ):
+        """
+        This data format is used by engineering.
+        #In general, this is a csv file.  The stroke solution and offsets do not exist in this format. Also, not clear of the duration (always 0) or LastModifiedBy (always empty) are actually set.
+        """
+        ###
+        #Fields
+        #    FlashID,                  Sequential number used by DB
+        #    timestamp,                time stamp, accurate to 1ns
+        #    Latitude,                 float, degrees
+        #    Longitude,                float, degrees
+        #    Altitude,                 int, meters
+        #    Type,                     0 = CG, 1 = IC.  Type 40 not explicit
+        #    Peak Current,             int, amperes
+        #    Confidence,               int, 0-100, meaningless
+        #    Start Time,               time stamp of the first pulse, accurate to 1ns
+        #    End Time,                 time stamp of the last pulse, accurate to 1ns
+        #    Number of sensors,        int, number of sensors that located the largest pulse
+        #    IC Multiplicity,          int, number of IC pulses in the flash
+        #    CG Multiplicity,          int, number of CG pulses in the flash
+        #    Maximum Latitude,         float, degrees
+        #    Minimum Latitude,         float, degrees
+        #    Maximum Longitude,        float, degrees
+        #    Minimum Longitude,        float, degrees
+        #    Duration,                 int, seems to always be 0.
+        #    LastModfiedBy,            string, seems to always be empty
+        
+        
+        fields = self.messageString.split(',')
+        self.flashID   = fields[0]
+        self.timestamp = fields[2]
+        self.latitude  = float( fields[3] )
+        self.longitude = float( fields[4] )
+        self.altitude  = float( fields[5] )
+        self.type      = int( fields[6] )
+        self.peakcurrent = float( fields[7] )
+        self.confidence = int(fields[8])
+        self.startTime = fields[9]
+        self.endTime = fields[10]
+        self.numsensors = int(fields[11])
+        self.icmultiplicity = int(fields[12])
+        self.cgmultiplicity = int(fields[13])
+        self.maximumLatitude = float(fields[14])
+        self.minimumLatitude = float(fields[15])
+        self.maximumLongitude = float(fields[16])
+        self.minimumLongitude = float(fields[17])
+        self.duration = float(fields[18])
+        self.LastModifiedBy = fields[19].strip()
+
+        self._update_special_attributes( )
 
     def _update_special_attributes( self ):
         '''
