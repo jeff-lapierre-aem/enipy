@@ -203,7 +203,7 @@ class Report( ):
 
     def update(self):
         #this sets the helper strings
-        if self.format is None:
+        if self.grouping is None:
             #then no data could have been set yet, just return
             return None
         
@@ -221,7 +221,7 @@ class Report( ):
         self.numsensors= self._arr[:,6]
         
         # now things get strType specific
-        if self.format == 'flash':
+        if self.grouping == 'flash':
             self.icmultiplicity = self._arr[:,7]
             self.cgmultiplicity = self._arr[:,8]
             self.starttime      = self._arr[:,9]
@@ -230,12 +230,12 @@ class Report( ):
             self.minlongitude    = self._arr[:,12]
             self.maxlatitude     = self._arr[:,13]
             self.maxlongitude    = self._arr[:,14]
-        elif self.format == 'pulse':
+        elif self.grouping == 'pulse':
             self.eemajor        = self._arr[:,7]
             self.eeminor        = self._arr[:,8]
             self.eebearing	    = self._arr[:,9]
         else:
-            raise Exception( 'Report.update: Error, unkown report format %s'%self.format)
+            raise Exception( 'Report.update: Error, unkown report grouping %s'%self.grouping)
 
         # alternate namings
         for key in self._altKeys:
@@ -252,12 +252,18 @@ class Pulse( ):
 
     #alt keys provides a mapping of various alternative forms of values into a standardized form
     #the standard form is always then available in the pulse object
-    _altKeys = {     'time'         :'timeStamp',
-                     'longitude'    :'lon',
+    _altKeys = {     'time'         :'timestamp',
+                     'lat'          :'latitude',
                      'latitude'     :'lat',
-                     'peakcurrent'  :'amplitude',
-                     'numbersensors':'numsensors',
+                     'lon'          :'longitude',
+                     'longitude'    :'lon',
                      'icHeight'     :'altitude',
+                     'ic_height'    :'altitude',
+                     'height'       :'altitude',
+                     'peakcurrent'  :'amplitude',
+                     'peak_current' :'amplitude',
+                     'numbersensors':'numsensors',
+                     'number_of_sensors':'numsensors',
                      'ulLatitude'   :'minlatitude',
                      'ulLongitude'  :'minlongitude',
                      'lrLatitude'   :'maxlatitude',
@@ -267,12 +273,8 @@ class Pulse( ):
                      'major'        :'eemajor',
                      'majoraxis'    :'eemajor',
                      'bearing'      :'eebearing',
-                     'height'       :'altitude',
-                     'peak_current' :'amplitude',
-                     'ic_height'    :'altitude',
                      'ic_multiplicity':'icmultiplicity', 
-                     'cg_multiplicigy':'cgmultiplicity',
-                     'number_of_sensors':'numsensors'}
+                     'cg_multiplicigy':'cgmultiplicity' }
 
     def __init__( self, messageString=None, version=3, format='ascii', header=None ):
         '''
@@ -295,7 +297,7 @@ class Pulse( ):
         self.timestamp = None   #string YYYY-MM-DDTHH:MM:SS.nnnnnnnnn   (except in v2 ascii)
         self.epoch     = None   #unix epoch time - integer number of seconds since 1970
         self.nano      = None   #integer number of nanoseconds after the epoch 
-        self.peakcurrent = None #in Amps
+        self.amplitude = None #in Amps
         self.altitude  = None   #in meters above sealevel
         self.numsensors= None   #the number of sensors which contributed to the solution
         self.eemajor   = None   #error ellipse major axis, in km
@@ -303,6 +305,7 @@ class Pulse( ):
         self.eebearing = None   #error ellipse bearing in degrees
         self.header    = header 
         if self.header is not None: self.header = self.header.strip()
+        self.strokesolution=None
 
         #do we have a message string to decode?
         if self.messageString is None:
@@ -394,31 +397,44 @@ class Pulse( ):
         #Offsets
         #    "station_id=<int>,...,"
         fields = self.messageString.split(',')
-        self.pulseID   = fields[0]
-        self.pulseGUID = fields[1]
-        self.flashGUID = fields[2]
-        self.lightningTime = fields[3]
+        self.pulseid   = fields[0]
+        self.pulseguid = fields[1]
+        self.flashguid = fields[2]
+        self.lightningtime = fields[3]
         self.timestamp = fields[4]
         self.latitude  = float( fields[5] )
         self.longitude = float( fields[6] )
         self.altitude  = float( fields[7] )
         self.type      = int( fields[8] )
-        self.peakcurrent = float( fields[9] )
+        self.amplitude = float( fields[9] )
         #stroke solution, how far do we search?
         #we key off the beginning and end of the json string
         iStrokeSolution = 10
         while fields[iStrokeSolution][-2:] != '}"':
             iStrokeSolution += 1
-        self.strokeSolution = ','.join( fields[10:iStrokeSolution+1] )
+        self.strokesolution = ','.join( fields[10:iStrokeSolution+1] )
         #offsets - here we can count from the end
         self.offsets = ','.join( fields[iStrokeSolution+1:-3] )
         self.numsensors = self.offsets.count('=')
         self.confidence = fields[-3]
-        self.lastModifiedTime = fields[-2]
-        self.lastModifiedBy   = fields[-1]
+        self.lastmodifiedtime = fields[-2]
+        self.lastmodifiedby   = fields[-1]
 
         self._update_special_attributes( )
 
+    def _decode_strokesolution( self ):
+        ###
+        # the stroke solution is a binary string used to shove data into that the EN engineers didn't know where to put
+        dic = json.loads( self.strokesolution )
+        headerConversion = {
+            "ee":"errorellipse",
+            "v":"version",
+            "ns":"numsensors",
+            "so":"strokeoffsets"
+        }
+        for key in dic:
+            if key in headerConversion:
+                setattr( self, headerConversion[key], dic[key] )
 
     def _decode_v2ascii( self ):
         '''
@@ -681,6 +697,27 @@ class Flash( ):
     One lightning 'flash' is made up of many 'pulses'.
     '''
 
+    _altKeys = {     'time'         :'timeStamp',
+                     'longitude'    :'lon',
+                     'latitude'     :'lat',
+                     'peakcurrent'  :'amplitude',
+                     'numbersensors':'numsensors',
+                     'icHeight'     :'altitude',
+                     'ulLatitude'   :'minlatitude',
+                     'ulLongitude'  :'minlongitude',
+                     'lrLatitude'   :'maxlatitude',
+                     'lrLongitude'  :'maxlongitude',
+                     'minor'		:'eeminor',
+                     'minoraxis'    :'eeminor',
+                     'major'        :'eemajor',
+                     'majoraxis'    :'eemajor',
+                     'bearing'      :'eebearing',
+                     'height'       :'altitude',
+                     'peak_current' :'amplitude',
+                     'ic_height'    :'altitude',
+                     'ic_multiplicity':'icmultiplicity', 
+                     'cg_multiplicigy':'cgmultiplicity',
+                     'number_of_sensors':'numsensors'}
     def __init__( self, messageString=None, version=3, format='ascii' ):
         '''
         initializes pulse instance
