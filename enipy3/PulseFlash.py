@@ -21,7 +21,7 @@ class Report( ):
     """Report
     This is a memory efficient collection of pulses or flashes (not both)
 
-    Note, this is largely a class wrapper around a np.ndarray.  It's not as fancy as, say, 
+    Note, this is largely a class wrapper around a np.ndarray.  It's not as fancy as, say,
     a dataframe, but it's not too bad.  
     """
     _altKeys = {     'time'         :'timeStamp',
@@ -252,8 +252,7 @@ class Pulse( ):
 
     #alt keys provides a mapping of various alternative forms of values into a standardized form
     #the standard form is always then available in the pulse object
-    _altKeys = {     'time'         :'timestamp',
-                     'lat'          :'latitude',
+    _altKeys = {     'lat'          :'latitude',
                      'latitude'     :'lat',
                      'lon'          :'longitude',
                      'longitude'    :'lon',
@@ -295,9 +294,10 @@ class Pulse( ):
         self.latitude  = None   #in decimal degrees
         self.longitude = None   #in decimal degrees
         self.timestamp = None   #string YYYY-MM-DDTHH:MM:SS.nnnnnnnnn   (except in v2 ascii)
+        self.time      = None   #unix epoch time - float number of seconds since 1970. Only precise to microseconds
         self.epoch     = None   #unix epoch time - integer number of seconds since 1970
         self.nano      = None   #integer number of nanoseconds after the epoch 
-        self.amplitude = None #in Amps
+        self.amplitude = None   #in Amps
         self.altitude  = None   #in meters above sealevel
         self.numsensors= None   #the number of sensors which contributed to the solution
         self.eemajor   = None   #error ellipse major axis, in km
@@ -344,7 +344,7 @@ class Pulse( ):
     def _decode_csv( self ):
         if self.header is None:
             #we don't know what field goes where, how'd this happen?
-            raise Exception ('Pulse._decide_csv: header fields not set for csv decoding' )
+            raise Exception ('Pulse._decode_csv: header fields not set for csv decoding' )
         
         header = self.header.split( ',' )
         messageFields = self.messageString.split(',' )
@@ -354,7 +354,7 @@ class Pulse( ):
         for i in range( len(header) ):
             #convert to a number, using a simple try except block
             try:
-                #ask is a way of safely evaluating a literal.
+                #ast is a way of safely evaluating a literal.
                 #this will act to guess the type of the string value
                 value = ast.literal_eval( messageFields[i].strip() )
             except:
@@ -402,6 +402,7 @@ class Pulse( ):
         self.flashguid = fields[2]
         self.lightningtime = fields[3]
         self.timestamp = fields[4]
+        print( self.timestamp )
         self.latitude  = float( fields[5] )
         self.longitude = float( fields[6] )
         self.altitude  = float( fields[7] )
@@ -413,9 +414,9 @@ class Pulse( ):
         while fields[iStrokeSolution][-2:] != '}"':
             iStrokeSolution += 1
         self.strokesolution = ','.join( fields[10:iStrokeSolution+1] )
+        self._decode_strokesolution()
         #offsets - here we can count from the end
         self.offsets = ','.join( fields[iStrokeSolution+1:-3] )
-        self.numsensors = self.offsets.count('=')
         self.confidence = fields[-3]
         self.lastmodifiedtime = fields[-2]
         self.lastmodifiedby   = fields[-1]
@@ -425,7 +426,7 @@ class Pulse( ):
     def _decode_strokesolution( self ):
         ###
         # the stroke solution is a binary string used to shove data into that the EN engineers didn't know where to put
-        dic = json.loads( self.strokesolution )
+        dic = json.loads( self.strokesolution.strip('"') )
         headerConversion = {
             "ee":"errorellipse",
             "v":"version",
@@ -435,6 +436,11 @@ class Pulse( ):
         for key in dic:
             if key in headerConversion:
                 setattr( self, headerConversion[key], dic[key] )
+        
+        if self.errorellipse != None:
+            self.eeminor = self.errorellipse['min']
+            self.eemajor = self.errorellipse['maj']
+            self.eebearing = self.errorellipse['b']
 
     def _decode_v2ascii( self ):
         '''
@@ -640,12 +646,13 @@ class Pulse( ):
         # #timestamp is name time
         # if hasattr( self, 'time' ):
         #     self.timestamp = self.time
-
+        
         #convert timestamp to epoch and nano, or vice versa (depending on binary or ascii)
         if self.epoch is None:
-            #try generating from time stamp, 
+            #try generating from time stamp,
             #this happens in ascii feeds
             self.epoch, self.nano = timestamp2epochnano( self.timestamp )
+            self.time = self.epoch + self.nano/1.e9
         elif self.timestamp is None:
             #generate the timestamp from the epoch and nano
             self.timestamp = epoch2timestamp( self.epoch ) + '.%09i'%self.nano
@@ -654,9 +661,49 @@ class Pulse( ):
         '''
         Outputs a string with formating matching the 1-min files
         '''        
-        row = [self.pulseID,self.pulseGUID,self.flashGUID,self.lightningTime,self.timestamp,str(self.latitude),str(self.longitude),str(self.altitude),str(self.type),str(self.amplitude),self.strokeSolution,self.offsets,str(self.confidence),self.lastModifiedTime,self.lastModifiedBy]
+        if not hasattr(self,'strokesolution'):
+            strokeSolution = self._serialize_stroke_solution()
+        elif self.strokesolution == None:
+            strokeSolution = self._serialize_stroke_solution()
+        else:
+            strokeSolution = self.strokesolution
+        
+        row = [self.pulseid,self.pulseguid,self.flashguid,self.lightningtime,self.timestamp,str(self.latitude),str(self.longitude),str(self.altitude),str(self.type),str(self.amplitude),strokeSolution,self.offsets,str(self.confidence),self.lastmodifiedtime,self.lastmodifiedby]
         
         return ','.join(row)
+    
+    def _serialize_stroke_solution( self ):
+        '''
+        Outputs a string matching the typical stroke solution format
+        '''
+        #Check if this pulse as a valid error ellipse to use, if not try and generate one.
+        if not hasattr(self,'eeminor'):
+            errorEllipseString = 'null'
+        elif self.eeminor == None:
+            errorEllipseString = 'null'
+        else:
+            errorEllipseString = '{"maj":'+str(self.eemajor)+',"min":'+str(self.eeminor)+',"b";'+str(self.eebearing)+'}'
+        
+        #Check if this pulse as a valid stroke version to use.
+        if not hasattr(self, 'version'):
+            version = 'null'
+        elif self.version == None:
+            version = 'null'
+        else:
+            version = self.version
+        
+        #Check if this pulse as valid offsets to use, if not try and generate one.
+        if not hasattr(self,'offsets'):
+            offsetsString = None
+        elif self.offsets == None:
+            offsetsString = 'null'
+        else:
+            offsetsString = str(self.strokeoffsets).replace("'",'"').replace(' ','')
+        
+        strokeSolutionStr = '"{"ee":'+errorEllipseString+',"v":"'+version+'","ns":'+str(self.numsensors)+',"so":'+str(offsetsString)+'}"'
+        
+        return strokeSolutionStr
+        
 
     def printout(self):
         '''
@@ -697,8 +744,7 @@ class Flash( ):
     One lightning 'flash' is made up of many 'pulses'.
     '''
 
-    _altKeys = {     'time'         :'timeStamp',
-                     'longitude'    :'lon',
+    _altKeys = {     'longitude'    :'lon',
                      'latitude'     :'lat',
                      'peakcurrent'  :'amplitude',
                      'numbersensors':'numsensors',
@@ -713,7 +759,8 @@ class Flash( ):
                      'majoraxis'    :'eemajor',
                      'bearing'      :'eebearing',
                      'height'       :'altitude',
-                     'peak_current' :'amplitude',
+                     'amplitude'    :'peakcurrent',
+                     'height'       :'altitude',
                      'ic_height'    :'altitude',
                      'ic_multiplicity':'icmultiplicity', 
                      'cg_multiplicigy':'cgmultiplicity',
@@ -751,8 +798,10 @@ class Flash( ):
         self.lrlongitude=None   #lower right (max) longitude
         #there's a lot more time stamps for a flash, but they're not always set
         self.starttimestamp=None #Time of the first pulse in the flash
-        self.startepoch= None
-        self.startnano = None
+        self.starttime = None   #unix epoch time - float number of seconds since 1970. Only precise to microseconds
+        self.endtime   = None   #unix epoch time - float number of seconds since 1970. Only precise to microseconds
+        self.startepoch= None   #unix epoch time - int number of seconds since 1970.
+        self.startnano = None   #integer number of nanoseconds after the startepoch 
         self.duration  = None   #duration of the flash in nanoseconds
         self.pulses    = []     #a list of pulse objects (may be empty)
 
@@ -1065,15 +1114,15 @@ class Flash( ):
         self.type      = int( fields[6] )
         self.peakcurrent = float( fields[7] )
         self.confidence = int(fields[8])
-        self.startTime = fields[9]
-        self.endTime = fields[10]
+        self.starttimestamp = fields[9]
+        self.endtimestamp = fields[10]
         self.numsensors = int(fields[11])
         self.icmultiplicity = int(fields[12])
         self.cgmultiplicity = int(fields[13])
-        self.maximumLatitude = float(fields[14])
-        self.minimumLatitude = float(fields[15])
-        self.maximumLongitude = float(fields[16])
-        self.minimumLongitude = float(fields[17])
+        self.maximumlatitude = float(fields[14])
+        self.minimumlatitude = float(fields[15])
+        self.maximumlongitude = float(fields[16])
+        self.minimumlongitude = float(fields[17])
         self.duration = float(fields[18])
         self.LastModifiedBy = fields[19].strip()
 
@@ -1089,11 +1138,11 @@ class Flash( ):
         if hasattr( self, 'icheight' ):
             self.height = self.icheight
         #timestamp is named time
-        if hasattr( self, 'time' ):
-            self.timestamp = self.time
+        #if hasattr( self, 'time' ):
+            #self.timestamp = self.time
         #starttimestamp is named starttime
-        if hasattr( self, 'starttime' ):
-            self.starttimestamp = self.starttime
+        #if hasattr( self, 'starttime' ):
+            #self.starttimestamp = self.starttime
 
         #convert timestamp to epoch and nano, or vice versa (depending on binary or ascii)
         if self.epoch is None:
@@ -1109,9 +1158,13 @@ class Flash( ):
             #try generating from time stamp, 
             #this happens in ascii feeds
             self.startepoch, self.startnano = timestamp2epochnano( self.starttimestamp )
+            self.starttime = self.startepoch + self.startnano/1.e9
+            self.endepoch, self.endnano = timestamp2epochnano( self.endtimestamp )
+            self.endtime = self.endepoch + self.endnano/1.e9
         elif self.starttimestamp is None and self.startepoch is not None and self.startnano:
             #generate the timestamp from the epoch and nano
             self.starttimestamp = epoch2timestamp( self.startepoch ) + '.%09i'%self.startnano
+            self.endtimestamp = epoch2timestamp( self.endepoch ) + '.%09i'%self.endnano
 
         #V2 multiplicity to IC and CG multiplicity
         if self.multiplicity is not None:
@@ -1122,9 +1175,93 @@ class Flash( ):
                 self.cgmultiplicity = self.multiplicity
                 self.icmultiplicity = 0
 
-    def add_pulse( self, pulse ):
+    def add_pulse( self, pulse, update=False ):
         #adds a pulse to the list of pulses
         self.pulses.append( pulse )
+        
+        if update:
+            self._update_from_pulses( )
+            
+    def _update_from_pulses( self ):
+        '''
+        Update the relevant flash fields from the pulses
+        '''
+        if len(self.pulses) == 1:
+            # This is the first pulse in the flash, fill in all possible values for a flash
+            pulse = self.pulses[0]
+            self.type      = pulse.type   #0 CG, 1 IC, 40 WWLLN
+            self.latitude  = pulse.latitude   #in decimal degrees
+            self.longitude = pulse.longitude   #in decimal degrees
+            self.timestamp = pulse.timestamp   #string YYY-MM-DDTHH:MM:SS.nnnnnnnnn (except v2)
+            self.starttime      = pulse.time   #unix epoch time - float number of seconds since 1970. Only accurate to microseconds
+            self.endtime        = pulse.time   #unix epoch time - float number of seconds since 1970. Only accurate to microseconds
+            self.startepoch     = pulse.epoch  #unix epoch time - integer number of seconds since 1970
+            self.startnano      = pulse.nano   #integer number of nanoseconds after the epoch 
+            self.peakcurrent=pulse.amplitude   #in Amps
+            self.height    = pulse.altitude   #in meters above sealevel
+            self.numsensors=pulse.numsensors   #the number of sensors which contributed to the solution
+            self.multiplicity=None  #icMultiplicity + cgMultiplicity
+            if pulse.type==1:
+                self.icmultiplicity=1 #number of IC pulses included in this flash
+                self.cgmultiplicity=0 #number of CG pulses included in this flash
+            else:
+                self.icmultiplicity=0 #number of IC pulses included in this flash
+                self.cgmultiplicity=1 #number of CG pulses included in this flash
+            self.maximumlatitude= pulse.latitude   #upper left (max) latitude
+            self.minimumlatitude= pulse.latitude   #lower right (min) latitude
+            self.minimumlongitude=pulse.longitude   #upper left (min) longitude
+            self.maximumlongitude=pulse.longitude   #lower right (max) longitude
+            #there's a lot more time stamps for a flash, but they're not always set
+            self.starttimestamp=pulse.timestamp #Time of the first pulse in the flash
+            self.starttime = pulse.time
+            self.endTime = pulse.time
+            self.startepoch= pulse.epoch
+            self.startnano = pulse.nano
+            self.duration  = 0   #duration of the flash in nanoseconds
+        else:
+            pulse = self.pulses[-1]
+            # If pulse is largest, Update peak current, time, location, and height
+            if np.abs(self.peakcurrent) < np.abs(pulse.amplitude):
+                self.peakcurrent = pulse.amplitude
+                self.time = pulse.time
+                self.timestamp = pulse.timestamp
+                self.startepoch= pulse.epoch
+                self.startnano = pulse.nano
+                self.latitude = pulse.latitude
+                self.longitude = pulse.longitude
+                self.height = pulse.altitude
+            
+            # Update startTime, endTime, and duration
+            if self.starttime > pulse.time:
+                self.starttimestamp=pulse.timestamp
+                self.starttime = pulse.time
+                self.duration = int((self.endtime - self.starttime)*1e9)
+            elif self.endtime < pulse.time:
+                self.endtime = pulse.time
+                self.duration = int((self.endtime - self.starttime)*1e9)
+            
+            # Update bounding box
+            if self.minimumlatitude > pulse.latitude:
+                self.minimumlatitude = pulse.latitude
+            if self.maximumlatitude < pulse.latitude:
+                self.maximumlatitude = pulse.latitude
+                
+            if self.minimumlongitude > pulse.longitude:
+                self.minimumlongitude = pulse.longitude
+            if self.maximumlongitude < pulse.longitude:
+                self.maximumlatitude = pulse.longitude
+            
+            # Update type and multiplicity
+            if pulse.type == 1:
+                self.icmultiplicity += 1
+            elif pulse.type == 0:
+                self.type = 0
+                self.cgmultiplicity += 1
+            elif pulse.type == 40:
+                self.type = 40
+                self.cgmultiplicity += 1
+            
+        self._update_special_attributes( )
 
     def printout(self):
         S = ''
