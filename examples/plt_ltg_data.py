@@ -1,26 +1,29 @@
 ####
 # A short example on how to load an LTG file, and plot some data
-
-
 import enipy as lx
 import matplotlib.pyplot as plt
+import os, sys
 
-###
+#######################################################################
+# These Values will need to be modified
 # look for data near this lat,lon
-referenceLocation  = -31.8, -64.2
+referenceLocation  = 0, 0
 # look for data at this time (to the second)
-referenceTimeStamp = '2018/11/10T20:00:05'
+referenceTimeStamp = '2018/11/10T20:00:00'
 # how far should we search?
 searchDistance = 1500  #km
 # change this to make the waveforms bigger or smaller in amplitude
 amplitudeNormalization = 100.
 # Read from this file
-inputFile = '/data2/relampago/RELAMPAGO-2018-11-10T20-00.LTG'
+inputFile = '<path to file>'
 
 
 
 ###
 # Step 1, open the LTG file
+if not os.path.exists( inputFile ):
+    print ("ERROR - input LTG file path appears to be missing: %s"%inputFile )
+    sys.exit()
 ltgFile = lx.Ltg.LtgFile( inputFile )
 #we want to know the locations of all the waveforms from at timestamp
 #to do this, we're going to need to convert the timestamp to epoch format
