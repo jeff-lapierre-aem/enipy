@@ -15,6 +15,7 @@ searchDistance = 1500  #km
 # change this to make the waveforms bigger or smaller in amplitude
 amplitudeNormalization = 100.
 # Read from this file
+inputFile = '/data2/LTG/2020/08/26/Archive-2020-08-26T10-20.LTG'
 inputFile = '<path to file>'
 
 

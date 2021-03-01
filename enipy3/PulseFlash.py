@@ -72,7 +72,9 @@ class Report( ):
                 self.load_state( self.inputPath )
 
     def load_state(self, inFile ):
-        
+        #set input path
+        self.inputPath = inFile
+
         #load the array
         #this is done with a memmap, talk about low tech
         arr = np.memmap( inFile, dtype='double', mode='r' )
