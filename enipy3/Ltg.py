@@ -991,7 +991,7 @@ class LtgPacket( ):
         
         decompressed = self._decompress194( self.lfStr  )
         
-        lf = np.array(decompressed, dtype='f' )
+        lf = np.array(decompressed, dtype='int32' )
         #convert time to seconds
         nsPerSclk = 1000000000.0/self.sclkCount #this will be 8 and change, and make everything floats
         lf[:,0] = ((lf[:,0]*self.lfSclkPeriod - self.lfSclkOffset)*nsPerSclk).astype( 'int32' )
@@ -1120,7 +1120,7 @@ class LtgPacket( ):
         d[:,1]  = struct.unpack( '>64b', S[9:] )
         d[:,1] *= abs(self.togaMaxAmplitude[-1])>>7
         #~ d[:,0] = ((np.arange(64)*self.hfSclkPeriod*2**8)+self.togaSclkOffset[-1])/float(self.sclkCount) + self.gpsOffset*40e-9
-        d[:,0] = ((np.arange(64)*3072)+self.togaSclkOffset[-1] - 81792)/float(self.sclkCount) + self.gpsOffset*40e-9
+        d[:,0] = ((np.arange(64)*3072)+self.togaSclkOffset[-1] - 81792)/float(self.sclkCount) #+ self.gpsOffset*40e-9
         self.toga.append( d )
         
     def __decode1101ELF( self, S ):
