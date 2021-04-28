@@ -363,7 +363,7 @@ class LtgPacket( ):
         This method is used for decoding the Ltg packet from the LTG file.
         '''
         if self.version[0] == 4:
-            self._decodeGps( decompress=decompress )
+            self._decodeGps(  )
         elif self.version == [1,9,1]:
             self._decode191( decompress=decompress )
         elif self.version == [1,9,4]:
@@ -819,6 +819,7 @@ class LtgPacket( ):
        
         return decompressed
 
+
     def _decode1101(self, decompress=True):
         '''
         The class method is used to decode the message. the station ID is a string, so no need to use struct
@@ -849,13 +850,13 @@ class LtgPacket( ):
             if subMagic == 49:
                 #0x31 - HF data
                 try:
-                    self.__decode1101HF( S[i0:i0+subSize], decompress=True )
+                    self.__decode1101HF( S[i0:i0+subSize], decompress=decompress )
                 except IndexError:
                     pass
             elif subMagic == 50:
                 #0x32 - LF data
                 try:
-                    self.__decode1101LF( S[i0:i0+subSize], decompress=True )
+                    self.__decode1101LF( S[i0:i0+subSize], decompress=decompress )
                 except IndexError:
                     pass
             elif subMagic == 51:
