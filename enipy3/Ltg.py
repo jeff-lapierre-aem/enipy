@@ -207,7 +207,7 @@ class LtgFile( ):
         #set the basetime
         self.baseTime = baseTime
  
-    def read( self, fileLocation ):
+    def read( self, fileLocation, decode=True, decompress=True ):
         '''
         This class takes a file location, reads the string and decodes it as an LtgPacket
 
@@ -229,7 +229,7 @@ class LtgFile( ):
         size, = struct.unpack( 'H', self.f.read(2) )
           
         messageStr = self.f.read( size )
-        return LtgPacket( messageStr )
+        return LtgPacket( messageStr, decode=decode, decompress=decompress )
 
     def write( self, filelike, keys, format='ltg2' ):
         pass
@@ -251,7 +251,7 @@ class LtgPacket( ):
     _decode1101
 
     '''
-    def __init__(self, messageStr, lat=None, lon=None, decode=True ):
+    def __init__(self, messageStr, lat=None, lon=None, decode=True, decompress=True ):
         
         self.messageStr = messageStr
 
@@ -280,7 +280,8 @@ class LtgPacket( ):
         # decode the message header
         # I'm not sure why you'd ever not want to do this
         if decode:
-            self.decode()
+            self.decode( decompress=decompress )
+
 
     def find_peaks( self ):
         '''
@@ -357,21 +358,21 @@ class LtgPacket( ):
             self.hfPeaks = None
         self.hfAmplitude = hfAmplitude
 
-    def decode( self ):
+    def decode( self, decompress=True ):
         '''
         This method is used for decoding the Ltg packet from the LTG file.
         '''
         if self.version[0] == 4:
-            self._decodeGps()
+            self._decodeGps( decompress=decompress )
         elif self.version == [1,9,1]:
-            self._decode191()
+            self._decode191( decompress=decompress )
         elif self.version == [1,9,4]:
-            self._decode194()
+            self._decode194( decompress=decompress )
         elif self.version == [1,10,1]:
-            self._decode1101()
+            self._decode1101( decompress=decompress )
         #1.10.1 and 1.10.2 are fully compatable, one has LF the other does not
         elif self.version == [1,10,2]:
-            self._decode1101()
+            self._decode1101( decompress=decompress )
         else:
             #I don't know what this is
             raise ValueError( "Unknown Version for Packet %s"%(repr(self.version)) )
@@ -452,7 +453,7 @@ class LtgPacket( ):
         station = Station( self.stationID, self.lat, self.lon, self.alt, self.gpsVisibility )
         return station
       
-    def _decode191( self ):
+    def _decode191( self, decompress=True ):
         '''
         This class method is used to decode the 191 sensors
 
@@ -481,13 +482,14 @@ class LtgPacket( ):
         # next we need to decompress the hf and lf information
         if len( self.hfStr ) > 0:
             #decompress the data
-            hf = np.array( self._decompress191( self.hfStr ), dtype='int32' )
+            if decompress:
+                hf = np.array( self._decompress191( self.hfStr ), dtype='int32' )
 
-            #convert time to nanoseconds
-            nsPerSclk = 1000000000.0/self.sclkCount #this will be 8 and change, and make everything floats
-            #there's probably better ways to do this, but this should be accurate to 1 ns
-            hf[:,0] = ((hf[:,0]*self.hfSclkPeriod - self.hfSclkOffset)*nsPerSclk).astype( 'int32' )
-            self.hf = hf
+                #convert time to nanoseconds
+                nsPerSclk = 1000000000.0/self.sclkCount #this will be 8 and change, and make everything floats
+                #there's probably better ways to do this, but this should be accurate to 1 ns
+                hf[:,0] = ((hf[:,0]*self.hfSclkPeriod - self.hfSclkOffset)*nsPerSclk).astype( 'int32' )
+                self.hf = hf
 
 
     def _decompress191( self, S ):
@@ -515,7 +517,7 @@ class LtgPacket( ):
             decompressed.append( d )
         return decompressed
     
-    def _decode194(self):
+    def _decode194(self, decompress=True):
         '''
         This class method is used to decode the 194 sensors
         '''
@@ -550,7 +552,7 @@ class LtgPacket( ):
 
         ###
         # next we need to decompress the hf and lf information
-        if len( self.hfStr ) > 0:
+        if len( self.hfStr ) > 0 and decompress:
             decompressed = self._decompress194( self.hfStr )
 
             #it's possible we got back no data.  Unlikely but possible
@@ -563,7 +565,7 @@ class LtgPacket( ):
                 hf[:,0] = ((hf[:,0]*self.hfSclkPeriod - self.hfSclkOffset)*nsPerSclk).astype( 'int32' )
                 self.hf = hf
                 
-        if len( self.lfStr ) > 0:
+        if len( self.lfStr ) > 0 and decompress:
             decompressed = self._decompress194( self.lfStr )
             
             if len( decompressed ) > 0:  
@@ -817,7 +819,7 @@ class LtgPacket( ):
        
         return decompressed
 
-    def _decode1101(self):
+    def _decode1101(self, decompress=True):
         '''
         The class method is used to decode the message. the station ID is a string, so no need to use struct
         but it does tend to be too long
@@ -847,13 +849,13 @@ class LtgPacket( ):
             if subMagic == 49:
                 #0x31 - HF data
                 try:
-                    self.__decode1101HF( S[i0:i0+subSize] )
+                    self.__decode1101HF( S[i0:i0+subSize], decompress=True )
                 except IndexError:
                     pass
             elif subMagic == 50:
                 #0x32 - LF data
                 try:
-                    self.__decode1101LF( S[i0:i0+subSize] )
+                    self.__decode1101LF( S[i0:i0+subSize], decompress=True )
                 except IndexError:
                     pass
             elif subMagic == 51:
@@ -906,7 +908,7 @@ class LtgPacket( ):
                 #this is based on LF data
                 self.__decode1101ELF( S )
         
-    def __decode1101HF( self, S ):
+    def __decode1101HF( self, S, decompress=True ):
         '''
         The class method is used to decode HF
 
@@ -944,16 +946,17 @@ class LtgPacket( ):
         
         #decompress the HF string
         #we convert things to an np.array here, for math convenience 
-        hf = np.array( self._decompress194( self.hfStr ), dtype='int32' )
+        if decompress:
+            hf = np.array( self._decompress194( self.hfStr ), dtype='int32' )
 
-        #convert time to nanoseconds
-        nsPerSclk = 1000000000.0/self.sclkCount #this will be 8 and change, and make everything floats
-        #there's probably better ways to do this, but this should be accurate to 1 ns
-        hf[:,0] = ((hf[:,0]*self.hfSclkPeriod - self.hfSclkOffset)*nsPerSclk).astype( 'int32' )
+            #convert time to nanoseconds
+            nsPerSclk = 1000000000.0/self.sclkCount #this will be 8 and change, and make everything floats
+            #there's probably better ways to do this, but this should be accurate to 1 ns
+            hf[:,0] = ((hf[:,0]*self.hfSclkPeriod - self.hfSclkOffset)*nsPerSclk).astype( 'int32' )
 
-        self.hf = hf
+            self.hf = hf
 
-    def __decode1101LF( self, S ):
+    def __decode1101LF( self, S, decompress=True ):
         '''
         The class method is used to decode LF
 
@@ -989,13 +992,14 @@ class LtgPacket( ):
             #then there's no LF string
             return
         
-        decompressed = self._decompress194( self.lfStr  )
-        
-        lf = np.array(decompressed, dtype='int32' )
-        #convert time to seconds
-        nsPerSclk = 1000000000.0/self.sclkCount #this will be 8 and change, and make everything floats
-        lf[:,0] = ((lf[:,0]*self.lfSclkPeriod - self.lfSclkOffset)*nsPerSclk).astype( 'int32' )
-        self.lf = lf
+        if decompress:
+            decompressed = self._decompress194( self.lfStr  )
+            
+            lf = np.array(decompressed, dtype='int32' )
+            #convert time to seconds
+            nsPerSclk = 1000000000.0/self.sclkCount #this will be 8 and change, and make everything floats
+            lf[:,0] = ((lf[:,0]*self.lfSclkPeriod - self.lfSclkOffset)*nsPerSclk).astype( 'int32' )
+            self.lf = lf
             
     def __decode1101GPS( self, S ):
         '''
