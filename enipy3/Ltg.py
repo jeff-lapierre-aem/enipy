@@ -377,7 +377,7 @@ class LtgPacket( ):
             #I don't know what this is
             raise ValueError( "Unknown Version for Packet %s"%(repr(self.version)) )
 
-    def _decodeGps(self):
+    def _decodeGps(self, decode=False):
         '''
         This method is used for decoding the GPS from the LTG packet'
 
