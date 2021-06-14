@@ -104,6 +104,22 @@ class Report( ):
         #update things, this will set all the correct values
         self.update()
 
+    def save_state( self, outFile ):
+        """
+        save_state saves the output of the arrays directly to a file, 
+        in a non-human readable form.  Reading these states is much 
+        faster than reading the ascii format data file
+        """	
+        #the header here really only includes the shape of the array
+        header = np.zeros( self._arr.shape[1] )
+        header[:2] = self._arr.shape 
+        shape = self._arr.shape[0]+1, self._arr.shape[1]
+        #we then just dump the internal array to disk using a memmap, pretty crude
+        arr = np.memmap( outFile, mode='write', shape=shape, dtype='double' )
+        arr[0]  = header
+        arr[1:] = self._arr
+        arr.flush()
+
     def truncate( self, m ):
         #m is either a mask, or an int
         if isinstance( m, int ):
@@ -160,6 +176,22 @@ class Report( ):
             else:
                 raise Exception ('%s is incompatible'%repr( ob ) )
     
+        elif self.grouping is 'pulse' and isinstance( ob, Flash ):
+            if len( ob.pulses ) > 0:
+                self.append( ob.pulses, update=False )
+
+        elif self.grouping is 'pulse' and isinstance( ob, Pulse ):
+            arr = self.decode( ob )
+            N = self._arr.shape
+            self._arr.resize( [N[0]+1, N[1]], refcheck=False )
+            self._arr[N[0]:] = arr
+
+        elif self.grouping is 'flash' and isinstance( ob, Flash ):
+            arr = self.decode( ob )
+            N = self._arr.shape
+            self._arr.resize( [N[0]+1, N[1]], refcheck=False )
+            self._arr[N[0]:] = arr
+
         elif self.grouping is None:
             #then we haven't created the array yet
             if isinstance( ob, Pulse):
@@ -173,27 +205,6 @@ class Report( ):
             arr = self.decode( ob )
             N = arr.shape[0]
             self._arr = arr.reshape( [1,N] ).copy()
-
-        # for combo strings, we allow them to be cast as either flashes 
-        # or pulses, in which case the strTypes may not match
-        elif (ob.strType[1] == self.strType[1]) or \
-            (self.strType[1] == 'combo' and ob.strType[1] == self.comboAs):
-            # it's a compatable type Pulse or Flash ( I hope )
-
-            # first we need to expand the array, this is the fastest 
-            # way I've found to do it
-            if self._arr is not None:
-                s = self._arr.shape
-                # the helper arrays are referencing the memory in the 
-                # array.  We'll update them in a second, so for now
-                # we'll ignore the refcheck at our own peril
-                self._arr.resize( [s[0]+1, s[1]], refcheck=False )				
-                # the we assign the new value
-                self._arr[-1] = self.decode( ob )
-            else:
-                arr = self.decode( ob )
-                N = arr.shape[0]
-                self._arr = arr.reshape( [1,N] ).copy()
         
         else:
             raise ValueError('%s is incompatible'%repr( ob ))
@@ -202,6 +213,41 @@ class Report( ):
         if update:
             self.update()
 
+    def decode( self, ob ):
+
+        if self.grouping == 'pulse':
+            arr = np.zeros( 10 )
+        elif self.grouping == 'flash':
+            arr = np.zeros( 15 )
+        else:
+            raise ValueError('Report.decode: unknown grouping %s'%repr(self.grouping) )
+
+        #shared fields
+        arr[0] = ob.type
+        arr[1] = ob.time
+        arr[2] = ob.lat
+        arr[3] = ob.lon
+        arr[4] = ob.amplitude
+        arr[5] = ob.height
+        arr[6] = ob.numsensors
+
+        #flash specific fields
+        if self.grouping == 'flash':
+            arr[7]  = ob.icmultiplicity
+            arr[8]  = ob.cgmultiplicity
+            arr[9]  = ob.starttime
+            arr[10] = ob.endtime
+            arr[11] = ob.minlatitude
+            arr[12] = ob.maxlatitude
+            arr[13] = ob.minlongitude
+            arr[14] = ob.maxlongitude
+        #pulse specific field
+        elif self.grouping == 'pulse':
+            arr[7] = ob.eemajor
+            arr[8] = ob.eeminor
+            arr[9] = ob.eebearing
+
+        return arr
 
     def update(self):
         #this sets the helper strings
@@ -315,7 +361,6 @@ class Report( ):
         #update the helper arrays
         self.update()
 
-
 class Pulse( ):
     """Pulse
     This is a general class for an ENTLN located 'pulse'.  One lightning 
@@ -359,6 +404,7 @@ class Pulse( ):
         self.messageString = messageString
         self.version       = version
         self.format        = format
+        self.grouping      = 'pulse'
 
         #initialize all possible values for a pulse, in case the message string doesn't include all information
         self.type      = None   #0 CG, 1 IC, 40 WWLLN
@@ -371,9 +417,9 @@ class Pulse( ):
         self.amplitude = None   #in Amps
         self.altitude  = None   #in meters above sealevel
         self.numsensors= None   #the number of sensors which contributed to the solution
-        self.eemajor   = None   #error ellipse major axis, in km
-        self.eeminor   = None   #error ellipse minor axis, in km 
-        self.eebearing = None   #error ellipse bearing in degrees
+        self.eemajor   = 0      #error ellipse major axis, in km
+        self.eeminor   = 0      #error ellipse minor axis, in km 
+        self.eebearing = 0      #error ellipse bearing in degrees
         self.header    = header 
         if self.header is not None: self.header = self.header.strip()
         self.strokesolution=None
@@ -388,14 +434,14 @@ class Pulse( ):
             elif self.version == 3:
                 self._decode_v3ascii()
             else:
-                raise ValueError( 'Pulse.__init__: Unknown pulse version %s - can not decode'%repr(self.version))
+                raise ValueError('Pulse.__init__: unknown version: %i for format %s - can not decode'%(self.version, repr(self.format)))
         elif self.format == 'binary':
             if self.version == 2:
                 self._decode_v2binary()
             elif self.version == 3:
                 self._decode_v3binary()
             else:
-                raise ValueError( 'Pulse.__init__: Unknown pulse version %s - can not decode'%repr(self.version))
+                raise ValueError('Pulse.__init__: unknown version: %i for format %s - can not decode'%(self.version, repr(self.format)))
         elif self.format == 'csv':
             if header is not None:
                 self._decode_csv( )
@@ -403,10 +449,17 @@ class Pulse( ):
             elif self.version == 1:
                 self.header = 'type,timestamp,latitude,longitude,peakcurrent,icheight,numbersensors,majoraxis,minoraxis,bearing'
                 self._decode_csv( )
+            else:
+                raise ValueError('Pulse.__init__: unknown version: %i for format %s - can not decode'%(self.version, repr(self.format)))
         elif self.format == 'oneminute':
             self._decode_oneminute( )
         elif self.format == 'edw1':
             self._decode_edw1( )
+        elif self.format == 'rawjson':
+            if self.version == 4:
+                self._decode_v4rawjson( )
+            else:
+                raise ValueError('Pulse.__init__: unknown version: %i for format %s - can not decode'%(self.version, repr(self.format)))
         else:
             ###
             # I don't know what format this is
@@ -700,6 +753,85 @@ class Pulse( ):
 
         self._update_special_attributes( )
 
+    def _decode_v4rawjson( self ):
+        """
+        raw json format is what the V2.0 stack outputs to, and what is ingest into the v4 datafeed
+        The json output of this stack is a combo flash, which contains a list of pulses.  
+        This method decodes the pulse object only
+        Note: this is mostly an internal format
+        """
+        #this is what a flash object (with 1 pulse) looks like
+        """{
+            "flashGuid":"e0205e5d-7aa3-4509-a93f-cf0441b29d3d",
+            "timeStamp":"2021-06-10T23:59:46.736578249",
+            "type":1,
+            "version":"2.0.7",
+            "latitude":14.968615,
+            "longitude":83.556749,
+            "height":9339,
+            "amplitude":-4246.0,
+            "cgMultiplicity":0,
+            "icMultiplicity":1,
+            "wwllnMultiplicity":0,
+            "confidence":2.46,
+            "numSensors":7,
+            "startTimeStamp":"2021-06-10T23:59:46.736578249",
+            "endTimeStamp":"2021-06-10T23:59:46.736578249",
+            "duration":0.0,
+            "boundingBox":[[14.968615,14.968615],[83.556749,83.556749]],
+            "pulses":[
+                {
+                    "height":9339,
+                    "id":"36a164c8-4e39-419c-af7f-7924e7bcb152",
+                    "timeStamp":"2021-06-10T23:59:46.736578249",
+                    "type":1,
+                    "version":"2.0.7",
+                    "latitude":14.968615,
+                    "longitude":83.556749,
+                    "altitude":9339,
+                    "amplitude":-4246.0,
+                    "fifthNearestSensorDistance":620345,
+                    "solutionCount":2,
+                    "chisq":2.066,
+                    "confidence":2.46,
+                    "numSensors":7,
+                    "residual":[1102,-397,-644,256,-364,1795,-1747],
+                    "stationAmplitudes":{"N3KLM":-300,"N4HLK":-154,"N5RCH":-248,"N3TRC":-216,"N2NGL":-506,"N5KLB":-186,"MDRLK":-255},
+                    "stationOffsets":{"N3KLM":739445885,"N4HLK":741357504,"N5RCH":738857723,"N3TRC":739089767,"N2NGL":737862212,"N5KLB":739152154,"MDRLK":739291365},
+                    "stationsOn":9,
+                    "stationsDetecting":["N2NGL","N5RCH","N3TRC","N5KLB","MDRLK","N3KLM","N4HLK"],
+                    "errorEllipse":{"majorAxis":450.0,"minorAxis":212.0,"majorAxisBearing":140.0},
+                    "altTimeCorrection":7.4,
+                    "altQuality":1,
+                    "altAlgorithm":1,
+                    "biggestAngle":153,
+                    "waveformSignature":null,
+                    "classificationAlg":""
+                    }
+                ],
+            "buddies":null,
+            "buddiesTimeStamps":null
+            }"""
+        #because this is a json object, we can use the same base methods as used in V3
+        # first we decode the json string, this puts everything into a dictionary
+        jsonDict = json.loads( self.messageString )
+
+        #apply all the keys as attributes to self
+        #this works so easy because the attributes of this object are named the same 
+        #as the attributes of the json string (almost), the outliers we handle with 
+        #_update_sepcial_attributes
+        for key in jsonDict.keys():
+            setattr( self, key.lower(), jsonDict[key] )
+        
+        #the format of the error ellipse information is a little different
+        if self.errorellipse is not None:
+            self.eemajor = self.errorellipse['majorAxis']
+            self.eeminor = self.errorellipse['minorAxis']
+            self.eebearing = self.errorellipse['majorAxisBearing']
+        
+        #special fields (time)
+        self._update_special_attributes( )
+
 
     def _update_special_attributes( self , v2=False):
         '''
@@ -850,6 +982,7 @@ class Flash( ):
         self.messageString = messageString
         self.version       = version
         self.format        = format
+        self.grouping      = 'flash'
 
         #initialize all possible values for a flash, in case the message string doesn't include all information
         self.type      = None   #0 CG, 1 IC, 40 WWLLN
@@ -898,6 +1031,8 @@ class Flash( ):
                 raise ValueError( 'Flash.__init__: Unknown pulse version %s - can not decode'%repr(self.version))
         elif self.format == 'edw1':
             self._decode_edw1( )
+        elif self.format == 'rawjson':
+            self._decode_v4rawjson( )
         else:
             ###
             # I don't know what format this is
@@ -1200,6 +1335,95 @@ class Flash( ):
 
         self._update_special_attributes( )
 
+    def _decode_v4rawjson( self ):
+        """
+        raw json format is what the V2.0 stack outputs to, and what is ingest into the v4 datafeed
+        The json output of this stack is a combo flash, which contains a list of pulses.  
+        This method decodes both the flash and the pulses inside it
+        Note: this is mostly an internal format
+        """
+        #this is what a flash object (with 1 pulse) looks like
+        """{
+            "flashGuid":"e0205e5d-7aa3-4509-a93f-cf0441b29d3d",
+            "timeStamp":"2021-06-10T23:59:46.736578249",
+            "type":1,
+            "version":"2.0.7",
+            "latitude":14.968615,
+            "longitude":83.556749,
+            "height":9339,
+            "amplitude":-4246.0,
+            "cgMultiplicity":0,
+            "icMultiplicity":1,
+            "wwllnMultiplicity":0,
+            "confidence":2.46,
+            "numSensors":7,
+            "startTimeStamp":"2021-06-10T23:59:46.736578249",
+            "endTimeStamp":"2021-06-10T23:59:46.736578249",
+            "duration":0.0,
+            "boundingBox":[[14.968615,14.968615],[83.556749,83.556749]],
+            "pulses":[
+                {
+                    "height":9339,
+                    "id":"36a164c8-4e39-419c-af7f-7924e7bcb152",
+                    "timeStamp":"2021-06-10T23:59:46.736578249",
+                    "type":1,
+                    "version":"2.0.7",
+                    "latitude":14.968615,
+                    "longitude":83.556749,
+                    "altitude":9339,
+                    "amplitude":-4246.0,
+                    "fifthNearestSensorDistance":620345,
+                    "solutionCount":2,
+                    "chisq":2.066,
+                    "confidence":2.46,
+                    "numSensors":7,
+                    "residual":[1102,-397,-644,256,-364,1795,-1747],
+                    "stationAmplitudes":{"N3KLM":-300,"N4HLK":-154,"N5RCH":-248,"N3TRC":-216,"N2NGL":-506,"N5KLB":-186,"MDRLK":-255},
+                    "stationOffsets":{"N3KLM":739445885,"N4HLK":741357504,"N5RCH":738857723,"N3TRC":739089767,"N2NGL":737862212,"N5KLB":739152154,"MDRLK":739291365},
+                    "stationsOn":9,
+                    "stationsDetecting":["N2NGL","N5RCH","N3TRC","N5KLB","MDRLK","N3KLM","N4HLK"],
+                    "errorEllipse":{"majorAxis":450.0,"minorAxis":212.0,"majorAxisBearing":140.0},
+                    "altTimeCorrection":7.4,
+                    "altQuality":1,
+                    "altAlgorithm":1,
+                    "biggestAngle":153,
+                    "waveformSignature":null,
+                    "classificationAlg":""
+                    }
+                ],
+            "buddies":null,
+            "buddiesTimeStamps":null
+            }"""
+        #because this is a json object, we can use the same base methods as used in V3
+        # first we decode the json string, this puts everything into a dictionary
+        jsonDict = json.loads( self.messageString )
+
+        #apply all the keys as attributes to self
+        #this works so easy because the attributes of this object are named the same 
+        #as the attributes of the json string (almost), the outliers we handle with 
+        #_update_sepcial_attributes
+        for key in jsonDict.keys():
+            if key.lower() == 'pulses':
+                #we need to decode the pulses too
+                self.pulses = []
+                for pdict in jsonDict[key]:
+                    messageString = json.dumps( pdict )
+                    pulse = Pulse( messageString, version=4, format='rawjson' )
+                    self.pulses.append( pulse )
+            else:
+                setattr( self, key.lower(), jsonDict[key] )
+        #we need to handle a change in format for the bounding box, even though the new format is better
+        #for backwards compatibility reasons
+        self.maximumlatitude  = self.boundingbox[0][1]
+        self.minimumlatitude  = self.boundingbox[0][0]
+        self.maximumlongitude = self.boundingbox[1][1]
+        self.minimumlongitude = self.boundingbox[1][0]
+
+
+        #special fields (time)
+        self._update_special_attributes( )
+
+
     def _update_special_attributes( self , v2=False):
         '''
         Updates a small number of special fields which don't come directly 
@@ -1227,6 +1451,7 @@ class Flash( ):
                 #try generating from time stamp, 
                 #this happens in ascii feeds
                 self.epoch, self.nano = timestamp2epochnano( self.timestamp )
+                self.time = self.epoch + self.nano/1.e9
             elif self.timestamp is None:
                 #generate the timestamp from the epoch and nano
                 self.timestamp = epoch2timestamp( self.epoch ) + '.%09i'%self.nano
