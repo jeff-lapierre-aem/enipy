@@ -18,6 +18,8 @@ from .constants import *
 import struct, datetime, json, time
 import numpy as np
 
+print ('loading beta LTG')
+
 class LtgCatalogHeader( ):
     '''
     The class is will create an object for use with the LTG catalogs, so that
@@ -1167,6 +1169,155 @@ class LtgPacket( ):
         
         self.elf[:,0] = ((np.arange( N )*2048+self.elfClkOffset)*self.lfSclkPeriod+self.lfSclkOffset)/float(self.sclkCount) + self.gpsOffset*40e-9
             
+
+class LtgPortion( ):
+    """
+    The portion terminology is pulled from the legacy process.
+    A portion is the section of waveform which is associated with 1 pulse (or solution) for 1 station
+    These are only used for classification, as this requires all of the waveform samples
+    """
+
+    def __init__( self, ltgPacket, expectedNano, peakCurrent, distance ):
+        #note, the initialization a portion is different here than it is for lxlocate.  
+        #this should be easier to work with
+        self.ltgPacket    = ltgPacket
+        self.epoch        = ltgPacket.epoch
+        self.stationID    = ltgPacket.stationID
+        self.expectedNano = expectedNano
+        self.peakCurrent  = peakCurrent
+        self.distance     = distance
+        self.preTrigger   =  80000
+        self.postTrigger  = 200000
+        self.timeConstant =  40000
+        self.peaksMaxMinContinuity = 20000
+        self.peaksContinuity = 4000
+        self.peaksAmplitudeFactor = 1.75
+
+        #these will get set in a second
+        self.samples = None
+        self.peaks   = None
+
+        self.get_samples()
+        self.find_peaks()
+    
+    def get_samples( self ):
+        self.samples = None
+        ### 
+        # Idiot Checks
+        if self.ltgPacket.hf is None:
+            #there are so samples
+            return
+        if len( self.ltgPacket.hf ) == 0:
+            #there are no samples
+            return
+
+        ####
+        # get the samples
+        # first, find the index of the sample nearest to the expectedNano
+        dt = abs( self.ltgPacket.hf[:,0]-self.expectedNano )
+        iExpected = dt.argmin()
+        if dt[iExpected] > self.postTrigger and dt[iExpected] > self.preTrigger:
+            #there are no samples to work with 
+            print ('no samples found')
+            return
+
+        # first find the starting sample
+        iStart = iExpected
+        while self.ltgPacket.hf[iStart,0]-self.ltgPacket.hf[iStart-1,0] < self.peaksMaxMinContinuity and self.ltgPacket.hf[iStart-1,0] > self.expectedNano - self.preTrigger:
+            iStart -= 1
+            if iStart <= 0:
+                iStart = 0
+                break
+
+        #the find the last sample
+        iStop = iExpected
+        while self.ltgPacket.hf[iStop+1,0]-self.ltgPacket.hf[iStop,0] < self.peaksMaxMinContinuity and self.ltgPacket.hf[iStop+1,0] < self.expectedNano + self.postTrigger:
+            iStop += 1
+            if iStop >= len(self.ltgPacket.hf)-1:
+                break
+        
+        print (iStart, iExpected, iStop )
+
+        if iStart == iStop:
+            #there are no samples
+            return
+
+        self.samples = self.ltgPacket.hf[ iStart:iStop ]
+        print ('samples - %i'%len(self.samples))
+
+    def find_peaks( self ):
+        """
+        finds all the peaks in the samples of the portion
+
+        This is very similar, but not the same as find_peaks in ltgReader.LtgPacket
+        Different enough that using that method may not be feasible 
+        """
+
+        if self.samples is None:
+            self.peaks = None
+            return
+
+        timeConstant = self.timeConstant
+        lastPeak     = (-6000000, 0)
+
+        #The number of samples here might be very small, so we can't just ignore the first 
+        #and last samples.  So we add synthetic ones
+        samples = [[self.samples[0][0]-1,0]] + self.samples.tolist() + [[self.samples[-1][0]+1,0]]
+
+        peaks = []
+        #loop over the samples
+        for i in range( 1, len(samples)-1 ):
+
+            #what is the last amplitude
+            if samples[i][0] - samples[i-1][0] > self.peaksMaxMinContinuity:
+                lastAmp = 0
+            else:
+                lastAmp = samples[i-1][1]
+
+            #what is the next amplitude?
+            if samples[i+1][0] - samples[i][0]  < self.peaksMaxMinContinuity:
+                nextAmp = samples[i+1][1]
+            else:
+                nextAmp = 0
+
+            #this is a single point
+            #this shouldn't happen in portions
+            if nextAmp==0 and lastAmp==0:
+                continue
+
+            #is this a peak?
+            peakThreshold = abs(lastPeak[1]) * np.exp( -(samples[i][0]-lastPeak[0])/timeConstant )
+            if (samples[i][1] > 0 and lastAmp < samples[i][1] and nextAmp < samples[i][1]) or \
+               (samples[i][1] < 0 and lastAmp > samples[i][1] and nextAmp > samples[i][1]):
+                #this is a relative maxima or a relative minima
+                #is the amplitude large enough to use
+                if abs(samples[i][1]) > peakThreshold or ( abs(samples[i][1]-lastPeak[1] )) > peakThreshold:
+                    #yes it is, keep the peak
+                    peak = samples[i]
+
+                    #because of noisy signals we can't just append the peak
+                    #it's got to conform to some additional requirements
+                    #if there's enough time between this peak and the last peak, keep it
+                    if peak[0]-lastPeak[0] > self.peaksContinuity or len(peaks) == 0:
+                        peaks.append( peak )
+                        lastPeak = peak
+
+                    #if the polarity of this peak and the previous peak are different, keep it
+                    elif peak[1]*lastPeak[1] < 0:
+                        peaks.append( peak )
+                        lastPeak = peak
+
+                    #the peaks are the same polarity, and close in time, maybe replace?
+                    elif abs(peak[1]) > self.peaksAmplitudeFactor*abs(lastPeak[1]):
+                        peaks[-1] = peak
+                        lastPeak = peak
+
+        if peaks != []:
+            self.peaks = np.array(peaks)
+            print ('peaks - %i'%len(peaks) )
+
+    
+
 
 def byte2type( B ):
     '''
