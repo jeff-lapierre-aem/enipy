@@ -1190,15 +1190,33 @@ class LtgPortion( ):
         self.postTrigger  = 200000
         self.timeConstant =  40000
         self.peaksMaxMinContinuity = 20000
-        self.peaksContinuity = 4000
-        self.peaksAmplitudeFactor = 1.75
+        self.peaksContinuity       = 4000
+        self.peaksAmplitudeFactor  = 1.75
 
         #these will get set in a second
-        self.samples = None
-        self.peaks   = None
+        #intialize them to None so we know if something's gone wrong
+        self.samples          = None
+        self.peaks            = None
+        self.numPositivePeaks = None
+        self.numNegativePeaks = None
+        self.halfWidth        = None
+        self.riseTime         = None
+        self.fallTime         = None
+        self.overshootTime    = None
+        self.overshootRatio   = None
 
+        #indices of importance
+        self.primaryFeaturePeakIndex   = None
+        self.primaryFeatureSampleIndex = None
+        self.halfWidthSampleIndex      = None
+
+        #do measurements
         self.get_samples()
         self.find_peaks()
+        self.count_peaks()
+        self.calc_halfwidth()
+        self.calc_risetime()
+        self.calc_falltime()
     
     def get_samples( self ):
         self.samples = None
@@ -1315,8 +1333,162 @@ class LtgPortion( ):
         if peaks != []:
             self.peaks = np.array(peaks)
             print ('peaks - %i'%len(peaks) )
+        
+        ###
+        # find the index of the peak feature
+        maxPeak   = 0
+        peakIndex = None
+        for i in range( len(peaks) ):
+            t,a = peaks[i]
+            #check polarity
+            if np.sign( a ) != np.sign( self.peakCurrent):
+                continue
+            #check timing
+            if abs( self.expectedNano - t ) > self.peaksMaxMinContinuity: 
+                continue
 
-    
+            if abs(a) > maxPeak*1.5:
+                peakIndex = i
+                maxPeak = abs(a)
+
+        self.primaryFeaturePeakIndex = peakIndex
+        if peakIndex is None: return
+        for sampleIndex in range( len(self.samples) ):
+            if self.samples[sampleIndex,0] == peaks[ peakIndex ][0]:
+                self.primaryFeatureSampleIndex = sampleIndex
+                break
+
+    def count_peaks( self ):
+        """
+        Counts the number of positive and negative peaks who's amplitude are close to the primary feature
+        """
+        if self.peaks is None or self.primaryFeaturePeakIndex is None:
+            self.find_peaks()
+        if self.peaks is None or self.primaryFeaturePeakIndex is None:
+            #we can't do this without a primary feature
+            return
+        
+        primaryAmplitude = abs( self.peaks[self.primaryFeaturePeakIndex][1] )
+
+        numPositivePeaks = 0
+        numNegativePeaks = 0
+        for t,a in self.peaks:
+            if a > 0.5*primaryAmplitude:
+                numPositivePeaks += 1
+            elif a < -0.5*primaryAmplitude:
+                numNegativePeaks += 1
+        
+        if numPositivePeaks == 0 and numNegativePeaks == 0:
+            #we didn't find any, something is wrong
+            return
+        
+        self.numPositivePeaks = numPositivePeaks
+        self.numNegativePeaks = numNegativePeaks
+        print( 'peaks - %i,%i'%(self.numPositivePeaks, self.numNegativePeaks) )
+
+    def calc_halfwidth( self ):
+        if self.primaryFeatureSampleIndex is None:
+            self.find_peaks()
+        if self.primaryFeatureSampleIndex is None:
+            #we really need one of these for this calculation
+            return
+        
+        #Start at the primaryFeatureIndex and count back until we drop below 50% amplitude, or hit the start
+        primaryAmplitude = self.samples[self.primaryFeatureSampleIndex,1]
+        threshold = 0.5 * abs( primaryAmplitude )
+        
+        iStart = self.primaryFeatureSampleIndex
+        while abs( primaryAmplitude - self.samples[ iStart, 1 ] )  < threshold:
+            if iStart <= 0:
+                break
+            #big jump check
+            if self.samples[ iStart,0] - self.samples[ iStart-1,0] > self.peaksContinuity:
+                break
+            iStart -= 1
+        #add interpolation?
+
+        iStop = self.primaryFeatureSampleIndex
+        while abs( primaryAmplitude - self.samples[ iStop, 1 ] ) < threshold:
+            if iStop >= len( self.samples )-1:
+                break
+            #big jump check
+            if self.samples[ iStart+1,0] - self.samples[ iStart,0] > self.peaksContinuity:
+                break
+            iStop += 1
+
+        #add interpolation?
+
+        self.halfWidthSampleIndex = [iStart,iStop]
+        self.halfWidth = self.samples[iStop,0]-self.samples[iStart,0]
+
+    def calc_risetime( self ):
+        if self.primaryFeatureSampleIndex is None:
+            self.find_peaks()
+        if self.primaryFeatureSampleIndex is None:
+            #we really need one of these for this calculation
+            return
+        if self.halfWidthSampleIndex is None:
+            return
+        
+        primaryAmplitude = self.samples[self.primaryFeatureSampleIndex,1]
+        threshold = 0.9 * abs( primaryAmplitude )
+        
+        #we jump right to the start of the halfwidth, and continue counting back
+        #break when any of the following happens:
+        # - index is 0 (start of samples)
+        # - falls below 10% of peak amplitude
+        # - waveform reverses direction
+        # - the next sample is more than peaksContinuity away
+        iStart = self.halfWidthSampleIndex[0]
+        while   abs( primaryAmplitude - self.samples[ iStart, 1 ] )  < threshold:
+            #edge check
+            if iStart <= 0:
+                break
+            #direction change
+            if abs(self.samples[ iStart-1,1]) > abs(self.samples[ iStart,1 ]):
+                break
+            #big jump check
+            if self.samples[ iStart,0] - self.samples[ iStart-1,0] > self.peaksContinuity:
+                break
+            iStart -= 1
+        
+        self.riseTimeSampleIndex = iStart
+        self.riseTime = self.samples[self.primaryFeatureSampleIndex,0] - self.samples[iStart,0]
+
+    def calc_falltime( self ):
+        if self.primaryFeatureSampleIndex is None:
+            self.find_peaks()
+        if self.primaryFeatureSampleIndex is None:
+            #we really need one of these for this calculation
+            return
+        if self.halfWidthSampleIndex is None:
+            return
+        
+        primaryAmplitude = self.samples[self.primaryFeatureSampleIndex,1]
+        threshold = 0.9 * abs( primaryAmplitude )
+        
+        #we jump right to the end of the halfwidth, and continue counting forward
+        #break when any of the following happens:
+        # - index is 0 (start of samples)
+        # - falls below 10% of peak amplitude
+        # - waveform reverses direction
+        # - the next sample is more than peaksContinuity away
+        iStop = self.halfWidthSampleIndex[1]
+        while   abs( primaryAmplitude - self.samples[ iStop, 1 ] )  < threshold:
+            #edge check
+            if iStop >= len( self.samples )-1:
+                break
+            #direction change
+            if abs(self.samples[ iStop+1,1]) > abs(self.samples[ iStop,1 ]):
+                break
+            #big jump check
+            if self.samples[ iStop+1,0] - self.samples[ iStop,0] > self.peaksContinuity:
+                break
+            iStop += 1
+        
+        self.fallTimeSampleIndex = iStop
+        self.fallTime = self.samples[iStop,0] - self.samples[self.primaryFeatureSampleIndex,0]
+
 
 
 def byte2type( B ):
