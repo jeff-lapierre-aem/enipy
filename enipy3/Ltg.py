@@ -1255,8 +1255,6 @@ class LtgPortion( ):
             iStop += 1
             if iStop >= len(self.ltgPacket.hf)-1:
                 break
-        
-        print (iStart, iExpected, iStop )
 
         if iStart == iStop:
             #there are no samples
@@ -1384,7 +1382,6 @@ class LtgPortion( ):
         
         self.numPositivePeaks = numPositivePeaks
         self.numNegativePeaks = numNegativePeaks
-        print( 'peaks - %i,%i'%(self.numPositivePeaks, self.numNegativePeaks) )
 
     def calc_halfwidth( self ):
         if self.primaryFeatureSampleIndex is None:
