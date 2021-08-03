@@ -1209,6 +1209,7 @@ class LtgPortion( ):
         self.primaryFeaturePeakIndex   = None
         self.primaryFeatureSampleIndex = None
         self.halfWidthSampleIndex      = None
+        self.overshootPeakIndex        = None
 
         #do measurements
         self.get_samples()
@@ -1217,6 +1218,7 @@ class LtgPortion( ):
         self.calc_halfwidth()
         self.calc_risetime()
         self.calc_falltime()
+        self.calc_overshoot()
     
     def get_samples( self ):
         self.samples = None
@@ -1261,7 +1263,6 @@ class LtgPortion( ):
             return
 
         self.samples = self.ltgPacket.hf[ iStart:iStop ]
-        print ('samples - %i'%len(self.samples))
 
     def find_peaks( self ):
         """
@@ -1332,7 +1333,6 @@ class LtgPortion( ):
 
         if peaks != []:
             self.peaks = np.array(peaks)
-            print ('peaks - %i'%len(peaks) )
         
         ###
         # find the index of the peak feature
@@ -1489,6 +1489,58 @@ class LtgPortion( ):
         self.fallTimeSampleIndex = iStop
         self.fallTime = self.samples[iStop,0] - self.samples[self.primaryFeatureSampleIndex,0]
 
+    def calc_overshoot( self ):
+        #can this calculation even be done?
+        if self.peaks is None:
+            #the peaks are a lie!
+            return
+        if len( self.peaks ) < 2:
+            #not enough peaks to do anything
+            return
+        if self.primaryFeaturePeakIndex == len( self.peaks )-1 or self.primaryFeaturePeakIndex is None:
+            #the primary feature is the last peak.  Nothing comes after it
+            return
+
+        #get information about the primary feature
+        primeTime, primeAmplitude = self.peaks[ self.primaryFeaturePeakIndex ]
+        if primeAmplitude > 0:
+            primeSign = 1
+        else:
+            primeSign = -1
+
+        #seach forward through the peaks for the first sign reversal
+        iPeak = self.primaryFeaturePeakIndex
+        while self.peaks[iPeak][1]*primeSign > 0:
+            if iPeak >= len( self.peaks ) -1:
+                break
+            iPeak += 1
+        
+        #did we find one?
+        if self.peaks[iPeak][1]*primeSign > 0 or iPeak == self.primaryFeaturePeakIndex: 
+            #we did not
+            return
+
+        #keep moving forward so long as the overshoot is getting bigger
+        while iPeak < len( self.peaks ) -1:
+
+            #do not walk off the array
+            if iPeak+1 >= len( self.peaks ):
+                break
+            
+            #sign needs to stay oposite
+            if self.peaks[iPeak+1][1]*primeSign > 0:
+                break
+            
+            #peaks need to get bigger, not smaller
+            if abs(self.peaks[iPeak+1][1]) > abs(self.peaks[iPeak][1]):
+                iPeak += 1
+            else:
+                break
+
+        #do the calculations
+        self.overshootTime  = self.peaks[iPeak][0] - primeTime
+        self.overshootRatio = abs( self.peaks[iPeak][1]/primeAmplitude )
+        self.overshootPeakIndex = iPeak
 
 
 def byte2type( B ):
