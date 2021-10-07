@@ -17,7 +17,6 @@ from .common import epoch2timestamp, timestamp2epochnano
 import struct, datetime, json, time, ast, os
 import numpy as np
 
-print ('new pulseflash')
 class Report( ):
     """Report
     This is a memory efficient collection of pulses or flashes (not both)
@@ -1412,10 +1411,10 @@ class Flash( ):
                 setattr( self, key.lower(), jsonDict[key] )
         #we need to handle a change in format for the bounding box, even though the new format is better
         #for backwards compatibility reasons
-        self.maximumlatitude  = self.boundingbox[0][1]
-        self.minimumlatitude  = self.boundingbox[0][0]
-        self.maximumlongitude = self.boundingbox[1][1]
-        self.minimumlongitude = self.boundingbox[1][0]
+        self.maxlatitude  = self.boundingbox[0][1]
+        self.minlatitude  = self.boundingbox[0][0]
+        self.maxlongitude = self.boundingbox[1][1]
+        self.minlongitude = self.boundingbox[1][0]
 
 
         #special fields (time)
