@@ -18,7 +18,7 @@ from .constants import *
 import struct, datetime, json, time
 import numpy as np
 
-print ('loading beta LTG')
+print ('loading beta LTG 2')
 
 class LtgCatalogHeader( ):
     '''
@@ -1204,6 +1204,9 @@ class LtgPortion( ):
         self.fallTime         = None
         self.overshootTime    = None
         self.overshootRatio   = None
+        self.normalizedAmplitude = None
+        self.nextSampleNano   = None
+        self.duration         = None
 
         #indices of importance
         self.primaryFeaturePeakIndex   = None
@@ -1219,6 +1222,7 @@ class LtgPortion( ):
         self.calc_risetime()
         self.calc_falltime()
         self.calc_overshoot()
+        self.calc_amplitude()
     
     def get_samples( self ):
         self.samples = None
@@ -1261,6 +1265,17 @@ class LtgPortion( ):
             return
 
         self.samples = self.ltgPacket.hf[ iStart:iStop ]
+        
+        #store information about the next sample time, to allow computation of how isolated the pulse is
+        if iStart > 0:
+            previousNano = self.ltgPacket.hf[iStart-1,0]
+        else: previousNano = 0  #start of the second, TODO make this the ltg prepend time instead
+        if iStop < len( self.ltgPacket.hf ):
+            nextNano = self.ltgPacket.hf[iStop, 0]
+        else:
+            nextNano = 1000000000   #1 second
+        self.nextSampleNano = previousNano, nextNano
+        self.duration = self.samples[-1,0] - self.samples[0,0]
 
     def find_peaks( self ):
         """
@@ -1491,6 +1506,7 @@ class LtgPortion( ):
         if self.peaks is None:
             #the peaks are a lie!
             return
+
         if len( self.peaks ) < 2:
             #not enough peaks to do anything
             return
@@ -1539,6 +1555,12 @@ class LtgPortion( ):
         self.overshootRatio = abs( self.peaks[iPeak][1]/primeAmplitude )
         self.overshootPeakIndex = iPeak
 
+    def calc_amplitude( self ):
+        #we could probably eventually make this output in Amps, but that requires the calibration
+        if self.peaks is None or self.primaryFeaturePeakIndex is None:
+            return
+        normalizedDistance = self.distance/100000
+        self.normalizedAmplitude = self.peaks[ self.primaryFeaturePeakIndex, 1] * normalizedDistance
 
 def byte2type( B ):
     '''

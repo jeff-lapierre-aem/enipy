@@ -17,6 +17,7 @@ from .common import epoch2timestamp, timestamp2epochnano
 import struct, datetime, json, time, ast, os
 import numpy as np
 
+print ('new pulseflash')
 class Report( ):
     """Report
     This is a memory efficient collection of pulses or flashes (not both)
@@ -197,10 +198,7 @@ class Report( ):
             if isinstance( ob, Pulse):
                 self.grouping = 'pulse'
             elif isinstance( ob, Flash ):
-                if self.comboAs == 'pulse':
-                    self.grouping = 'pulse'
-                else:
-                    self.grouping = 'flash'
+                self.grouping = 'flash'
 
             arr = self.decode( ob )
             N = arr.shape[0]
