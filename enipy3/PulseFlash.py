@@ -17,6 +17,7 @@ from .common import epoch2timestamp, timestamp2epochnano
 import struct, datetime, json, time, ast, os
 import numpy as np
 
+
 class Report( ):
     """Report
     This is a memory efficient collection of pulses or flashes (not both)
@@ -398,6 +399,7 @@ class Pulse( ):
             '''
 
         # store the initializing string, just in case
+        if isinstance( messageString, bytes ): messageString = messageString.decode()   #python3 compatibility shit for gzip files
         self.messageString = messageString
         self.version       = version
         self.format        = format
@@ -450,6 +452,8 @@ class Pulse( ):
                 raise ValueError('Pulse.__init__: unknown version: %i for format %s - can not decode'%(self.version, repr(self.format)))
         elif self.format == 'oneminute':
             self._decode_oneminute( )
+        elif self.format == 'flat':
+            self._decode_flat( )
         elif self.format == 'edw1':
             self._decode_edw1( )
         elif self.format == 'rawjson':
@@ -523,7 +527,6 @@ class Pulse( ):
         self.flashguid = fields[2]
         self.lightningtime = fields[3]
         self.timestamp = fields[4]
-        print( self.timestamp )
         self.latitude  = float( fields[5] )
         self.longitude = float( fields[6] )
         self.altitude  = float( fields[7] )
@@ -544,6 +547,143 @@ class Pulse( ):
 
         self._update_special_attributes( )
 
+    def _decode_flat( self, flatTimeStamp=None ):
+        """
+        The flat format is a legacy format used to archive lightning location data going all the way back to 2010
+        It's just a csv dump of the fields in the database holding the location information, but the format of the 
+        data in the columns of the database change over time.  
+
+        This is a really annoying format to deal with
+        """
+        ###
+        # Flat files are exactly the same as one-minute files, except that the stroke-solution keeps being repurposed over time
+
+        fields = self.messageString.split(',')
+        #check the timestamp
+        try:
+            timestamp2epochnano( fields[4] )
+        except:
+            #in 2009, there are some archives that have an extra field at the beginning
+            fields = fields[1:]
+
+        self.pulseid   = fields[0].strip()
+        self.pulseguid = fields[1].strip()
+        self.flashguid = fields[2].strip()
+        self.lightningtime = fields[3].strip()
+        self.timestamp = fields[4].strip()
+        self.latitude  = float( fields[5] )
+        self.longitude = float( fields[6] )
+        self.altitude  = float( fields[7] )
+        self.type      = int( fields[8] )
+        self.amplitude = float( fields[9] )
+
+        self.confidence = fields[-3]
+        self.lastmodifiedtime = fields[-2]
+        self.lastmodifiedby   = fields[-1]
+
+        #get decoding timestamp
+        if flatTimeStamp is None:
+            flatTimeStamp = self.timestamp
+
+        #now we get to deal with the stroke solution, fun
+
+        if flatTimeStamp > '2013/09/02T00' and flatTimeStamp < '2013/09/03T00':
+            print ('2013/09/02 special case')
+            #there's a single day format relating to this, which adds in error ellipse info for a little bit
+            self.strokesolution = ','.join( fields[10:13] )
+            self.offsets = ','.join( fields[13:-3] )
+            self._decode_2013_strokesolution()
+        elif flatTimeStamp < '2014-06-05T19:46:28.052045613':
+            print ('Early Days')
+            #Early Days
+            #  Old format, example
+            #  Sensor: offset@err(num;dev;+peak;-peak)=JCKSN:3264@1.175(42;0;4698;-4770) DMPLS:3578@2.295(26;0;547;-661) COVNT:3613@-0.467(15;0;313;-399) RUSTE:3723@0.699(28;0;1291;-1273) HRNND:3744@3.051(17;0;226;-270) CLLMN:4053@0.541(13;0;129;-135) JCKGP:4694@-0.801(7;0;;-105)
+            #  Note, no escape quotation marks
+            #  The first part of the string defines the format, string can be truncated
+            #Pulse Example:
+            #672634100,5c369319-7248-41c1-bf8d-d3ce3bedd96f,8cb6eb82-e84f-48a0-ac28-902292130a4d,12/12/2010 12:00:00 AM,2010-12-12T00:00:00.518843024,32.5250016,-90.0249713,8083.3,1,-587,Sensor: offset@err(num;dev;+peak;-peak)=JCKSN:3264@1.175(42;0;4698;-4770) DMPLS:3578@2.295(26;0;547;-661) COVNT:3613@-0.467(15;0;313;-399) RUSTE:3723@0.699(28;0;1291;-1273) HRNND:3744@3.051(17;0;226;-270) CLLMN:4053@0.541(13;0;129;-135) JCKGP:4694@-0.801(7;0;;-105) ,"JCKSN=3264,DMPLS=3578,COVNT=3613,RUSTE=3723,HRNND=3744,CLLMN=4053,JCKGP=4694,",100,12/11/2010 7:00:04 PM,LtgInsertFlashPortion_pr
+            self.strokesolution = fields[10]
+            self.offsets = ','.join( fields[11:-3] )
+            self._decode_2010_strokesolution()
+        else:
+            print ('Modern Days?')
+            #Intermediate Days
+            #  Stroke solution was replaced with a json object containing version and error ellipse information
+            #  But, the 'LocationError' portion was still appended to the end
+            #Pulse Example:
+            #1586058645,537a1899-c523-47fc-bb72-4fb72431b662,75d80769-b5a2-4036-84d9-ec49ce89d973,6/5/2014 7:46:28 PM,2014-06-05T19:46:28.556804716,36.6063325,-72.1594877,17080.5,1,6111,"{"ee":{"maj":0.227,"min":0.1,"b":71.6},"v":"3.0.0.6","ns":0,"so":null};LocationError=0.356;","EXMRE=0,CPMYM=66,MRGRC=83,MRLSP=126,MHEWS=138,KLMRN=180,VINBE=208,DNDRN=286,MNMTB=338,DRXHL=403,MNMTH=422,NRTHS=423,",100,6/5/2014 3:46:57 PM,LtgInsertFlashPortion_pr
+            #Modern Days
+            #  Same as above, but without the 'LocationError' field
+            #stroke solution, how far do we search?
+            #we key off the beginning and end of the json string
+            iStrokeSolution = 10
+            while iStrokeSolution < len( fields )- 3 :
+                if fields[iStrokeSolution][-2:] == '}"':
+                    #this is the end of the stroke solution of the modern type
+                    break
+                if 'LocationError' in fields[iStrokeSolution]:
+                    #intermediate days end of stroke solution field
+                    break
+                iStrokeSolution += 1
+            while fields[iStrokeSolution][-2:] != '}"':
+                iStrokeSolution += 1
+            self.strokesolution = ','.join( fields[10:iStrokeSolution+1] )
+            self._decode_strokesolution()
+            #offsets - here we can count from the end
+            self.offsets = ','.join( fields[iStrokeSolution+1:-3] )
+
+        self._update_special_attributes( )
+
+        ###
+        # Early Days
+        # old format for the peak info, and no error ellipse info
+        # LtgFlashPortions_History_ID,FlashPortionGUID,FlashGUID,Lightning_Time,Lightning_Time_String,Latitude,Longitude,Height,Stroke_Type,Amplitude,Stroke_Solution,Offsets,Confidence,LastModifiedTime,LastModifiedBy
+        # 
+        
+        ###
+        # 2011/07/27
+        # Added 'LocationError' field to peaks information
+        # 26217799,feca9005-53e6-436b-876c-7ac73ba3bb27,4fc3ce50-c6f0-45c2-8f07-88b2e66b5f3a,12/15/2011 12:00:00 AM,2011-12-15T00:00:00.442261278,-19.4194781,-52.7551613,19508.1,1,2929,Sensor: offset@err(num;dev;+peak;-peak)=BRS12:783@-0.062(65;0;362;-330) BRS17:1396@1.017(9;0;675;-677) BRS34:1556@-2.222(28;0;693;-763) BRS20:1682@0.433(6;0;;-504) BRSP2:1685@0.341(11;0;295;-325) BRSP1:1858@3.298(10;0;3705;-4359) BRS19:1985@-1.445(12;0;402;-458) RDJNR:2463@-0.430(9;0;264;-300) ;LocationError=0.257;,"BRS12=783,BRS17=1396,BRS34=1556,BRS20=1682,BRSP2=1685,BRSP1=1858,BRS19=1985,RDJNR=2463,",84,12/14/2011 7:00:08 PM,LtgInsertFlashPortion_pr
+        # WWLLN
+        # 629567969,106329a2-494c-4f69-b9cb-d2eae6e1d70a,289c3a91-5ad3-4da5-b4d4-67f97a1e401f,12/31/2012 12:00:00 AM,2012-12-31T00:00:00.541717   ,6.9502,96.1566,0,0,-33491,,"0=0,2=0,5=0,6=0,35=0,65=0,68=0,77=0,",100,12/30/2012 7:00:12 PM,LtgInsertFlashPortion_pr
+        # elif timestamp < '':
+        #     self.__decode_flat_2011( )
+
+
+    def _decode_2010_strokesolution( self ):
+        #we can detect wwlln solutions from the timestamp with these solutions
+        #in the beginning, the timestamps for wwlln solutions were shorter
+        #during this time, there was a period in 2010 when all stroke solutions were empty for some reason
+        if self.timestamp < '2013-06-05T00:00:00' and len( self.timestamp ) < 29 and self.strokesolution.strip() is "":
+            self.type = 40
+        #that changed on 2013/06/05, after this the stroke solution is always populated for non-wwlln strokes
+        elif self.timestamp < '2013-06-05T00:00:00' and self.strokesolution.strip() is "":
+            self.type = 40
+        if 'LocationError=' in self.strokesolution:
+            locationError = float( self.strokesolution.split( 'LocationError=' )[1][:-1] )
+            self.eemajor = locationError
+            self.eeminor = locationError
+    
+    def _decode_2013_strokesolution( self ):
+        #this format shows up for 1 day of data only, because of course it does
+        #strokesolution = "{"errorEllipse":{"majorAxis":2.923,"minorAxis":0.249,"bearing":79.8}}"
+        
+        headerConversion = {
+            "errorEllipse":"errorellipse",
+        }
+        dic = json.loads( self.strokesolution.strip('"') )
+        for key in dic:
+            if key in headerConversion:
+                setattr( self, headerConversion[key], dic[key] )
+        if self.errorellipse != None:
+            self.eeminor = self.errorellipse['majorAxis']
+            self.eemajor = self.errorellipse['minorAxis']
+            self.eebearing = self.errorellipse['bearing']
+        else:
+            #there doesn't seem to be any wwlln data on this day, 
+            #so this statement is not needed, but just in case.
+            self.type=40
+
     def _decode_strokesolution( self ):
         ###
         # the stroke solution is a binary string used to shove data into that the EN engineers didn't know where to put
@@ -558,10 +698,14 @@ class Pulse( ):
             if key in headerConversion:
                 setattr( self, headerConversion[key], dic[key] )
         
+        #WWLLN solutions have no error ellipse information
         if self.errorellipse != None:
             self.eeminor = self.errorellipse['min']
             self.eemajor = self.errorellipse['maj']
             self.eebearing = self.errorellipse['b']
+        else:
+            self.type=40
+
 
     def _decode_v2ascii( self ):
         '''
@@ -829,7 +973,6 @@ class Pulse( ):
         #special fields (time)
         self._update_special_attributes( )
 
-
     def _update_special_attributes( self , v2=False):
         '''
         Updates a small number of special fields which don't come directly 
@@ -847,6 +990,8 @@ class Pulse( ):
         # if hasattr( self, 'time' ):
         #     self.timestamp = self.time
         
+
+
         # If v2 is true, it means that we are loading data from ENIPY2, which does not have epoch and nano, so we skip this part.
         if not v2:
             #convert timestamp to epoch and nano, or vice versa (depending on binary or ascii)
