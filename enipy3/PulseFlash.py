@@ -588,13 +588,13 @@ class Pulse( ):
         #now we get to deal with the stroke solution, fun
 
         if flatTimeStamp > '2013/09/02T00' and flatTimeStamp < '2013/09/03T00':
-            print ('2013/09/02 special case')
+            # print ('2013/09/02 special case')
             #there's a single day format relating to this, which adds in error ellipse info for a little bit
             self.strokesolution = ','.join( fields[10:13] )
             self.offsets = ','.join( fields[13:-3] )
             self._decode_2013_strokesolution()
         elif flatTimeStamp < '2014-06-05T19:46:28.052045613':
-            print ('Early Days')
+            # print ('Early Days')
             #Early Days
             #  Old format, example
             #  Sensor: offset@err(num;dev;+peak;-peak)=JCKSN:3264@1.175(42;0;4698;-4770) DMPLS:3578@2.295(26;0;547;-661) COVNT:3613@-0.467(15;0;313;-399) RUSTE:3723@0.699(28;0;1291;-1273) HRNND:3744@3.051(17;0;226;-270) CLLMN:4053@0.541(13;0;129;-135) JCKGP:4694@-0.801(7;0;;-105)
@@ -606,7 +606,7 @@ class Pulse( ):
             self.offsets = ','.join( fields[11:-3] )
             self._decode_2010_strokesolution()
         else:
-            print ('Modern Days?')
+            # print ('Modern Days?')
             #Intermediate Days
             #  Stroke solution was replaced with a json object containing version and error ellipse information
             #  But, the 'LocationError' portion was still appended to the end
@@ -625,8 +625,7 @@ class Pulse( ):
                     #intermediate days end of stroke solution field
                     break
                 iStrokeSolution += 1
-            while fields[iStrokeSolution][-2:] != '}"':
-                iStrokeSolution += 1
+
             self.strokesolution = ','.join( fields[10:iStrokeSolution+1] )
             self._decode_strokesolution()
             #offsets - here we can count from the end
@@ -660,14 +659,18 @@ class Pulse( ):
         elif self.timestamp < '2013-06-05T00:00:00' and self.strokesolution.strip() is "":
             self.type = 40
         if 'LocationError=' in self.strokesolution:
+            print (self.timestamp, 'Early+ Days' )
             locationError = float( self.strokesolution.split( 'LocationError=' )[1][:-1] )
             self.eemajor = locationError
             self.eeminor = locationError
+        else:
+            print (self.timestamp, 'Early Days' )
     
     def _decode_2013_strokesolution( self ):
         #this format shows up for 1 day of data only, because of course it does
         #strokesolution = "{"errorEllipse":{"majorAxis":2.923,"minorAxis":0.249,"bearing":79.8}}"
         
+        print (self.timestamp, 'Special Day' )
         headerConversion = {
             "errorEllipse":"errorellipse",
         }
@@ -686,25 +689,42 @@ class Pulse( ):
 
     def _decode_strokesolution( self ):
         ###
-        # the stroke solution is a binary string used to shove data into that the EN engineers didn't know where to put
-        dic = json.loads( self.strokesolution.strip('"') )
-        headerConversion = {
-            "ee":"errorellipse",
-            "v":"version",
-            "ns":"numsensors",
-            "so":"strokeoffsets"
-        }
-        for key in dic:
-            if key in headerConversion:
-                setattr( self, headerConversion[key], dic[key] )
-        
-        #WWLLN solutions have no error ellipse information
-        if self.errorellipse != None:
-            self.eeminor = self.errorellipse['min']
-            self.eemajor = self.errorellipse['maj']
-            self.eebearing = self.errorellipse['b']
+        # the stroke solution is a json string used by the engineers to shove data they don't have a field in the DB to put
+        # it's stupid
+        # Intermediate days, there's also a 'LocationError' field, not in json format for reasons
+        if ';LocationError=' in self.strokesolution:
+            locationError = float( self.strokesolution.split( ';LocationError=' )[1].strip( '"' ).strip( ';' ) )
+            strokeSoltuion = self.strokesolution.split( ';LocationError=' )[0]
+            print (self.timestamp, 'Intermediate Days' )
         else:
-            self.type=40
+            strokeSoltuion = self.strokesolution
+            locationError = None
+            print (self.timestamp, 'Modern Days' )
+        try:
+            dic = json.loads( strokeSoltuion.strip('"') )
+            headerConversion = {
+                "ee":"errorellipse",
+                "v":"version",
+                "ns":"numsensors",
+                "so":"strokeoffsets"
+            }
+            for key in dic:
+                if key in headerConversion:
+                    setattr( self, headerConversion[key], dic[key] )
+            
+            #WWLLN solutions have no error ellipse information
+            if self.errorellipse != None:
+                self.eeminor = self.errorellipse['min']
+                self.eemajor = self.errorellipse['maj']
+                self.eebearing = self.errorellipse['b']
+            else:
+                self.type=40
+        except:
+            #fall back on locationError
+            if locationError is not None:
+                self.eemajor = locationError
+                self.eeminor = locationError
+
 
 
     def _decode_v2ascii( self ):
