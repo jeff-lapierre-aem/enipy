@@ -1638,8 +1638,11 @@ class Flash( ):
         # the stroke solution is a json string used by the engineers to shove data they don't have a field in the DB to put
         # it's stupid
         # right now, this only supports the most recent one-minute file format
-        strokeSolution = self.strokesolution.strip()
-        dic = json.loads( strokeSolution.strip('"') )
+        strokeSolution = self.strokesolution.strip().strip('"')
+        # 2017/09/15 they switch from | to , deliniated json for some reason
+        if '|' in strokeSolution:
+            strokeSolution = strokeSolution.replace( '|', ',' )
+        dic = json.loads( strokeSolution )
         # "st": start timestamp
         # "et": end timestamp
         # "v":  version (null for wwlln)
