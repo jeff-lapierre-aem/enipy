@@ -1675,8 +1675,14 @@ class Flash( ):
             self.duration = int( self.duration* 1000000000 )
         #check for wwlln
         if hasattr( self, "source" ):
-            if 'wln' in self.source or 'wwlln' in self.source:
-                self.type = 40
+            #for backfill data, it looks like this is populated null
+            if self.source is not None:
+                if 'wln' in self.source or 'wwlln' in self.source:
+                    self.type = 40
+            elif hasattr( self, 'version'):
+                #fall back on other methods
+                if self.version is None:
+                    self.type = 40
 
     def _update_special_attributes( self , v2=False):
         '''
