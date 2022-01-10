@@ -1675,7 +1675,7 @@ class Flash( ):
             self.duration = int( self.duration* 1000000000 )
         #check for wwlln
         if hasattr( self, "source" ):
-            if 'wln' in self.source:
+            if 'wln' in self.source or 'wwlln' in self.source:
                 self.type = 40
 
     def _update_special_attributes( self , v2=False):
