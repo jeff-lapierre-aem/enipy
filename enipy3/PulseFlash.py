@@ -1614,32 +1614,26 @@ class Flash( ):
         # "s":  source ('wwlln' | 'tln' )
 
         fields = self.messageString.split(',')
-        self.pulseid   = fields[0]
-        self.pulseguid = fields[1]
-        self.flashguid = fields[2]
-        self.lightningtime = fields[3]
-        self.timestamp = fields[4]
-        self.latitude  = float( fields[5] )
-        self.longitude = float( fields[6] )
-        self.altitude  = float( fields[7] )
-        self.type      = int( fields[8] )
-        self.amplitude = float( fields[9] )
+        self.flashid   = fields[0]
+        self.flashguid = fields[1]
+        self.lightningtime = fields[2]
+        self.timestamp = fields[3]
+        self.latitude  = float( fields[4] )
+        self.longitude = float( fields[5] )
+        self.altitude  = float( fields[6] )
+        self.type      = int( fields[7] )
+        self.amplitude = float( fields[8] )
         #stroke solution, how far do we search?
         #we key off the beginning and end of the json string
-        iStrokeSolution = 10
-        while fields[iStrokeSolution][-2:] != '}"':
-            iStrokeSolution += 1
-        self.strokesolution = ','.join( fields[10:iStrokeSolution+1] )
+        self.strokesolution = ','.join( fields[9:-3] )
         self._decode_strokesolution()
-        #offsets - here we can count from the end
-        self.offsets = ','.join( fields[iStrokeSolution+1:-3] )
         self.confidence = fields[-3]
         self.lastmodifiedtime = fields[-2]
         self.lastmodifiedby   = fields[-1]
 
         self._update_special_attributes( )
 
-    def _decode_stroke_solution( self ):
+    def _decode_strokesolution( self ):
         ###
         # the stroke solution is a json string used by the engineers to shove data they don't have a field in the DB to put
         # it's stupid
@@ -1660,7 +1654,7 @@ class Flash( ):
         # "s":  source ('wwlln' | 'tln' )
         headerConversion = {
             "st":"starttimestamp",
-            "et":"starttimestamp",
+            "et":"endtimestamp",
             "v" :"version",
             "ns":"numsensors",
             "im":"icmultiplicity",
