@@ -457,10 +457,9 @@ class Pulse( ):
         elif self.format == 'edw1':
             self._decode_edw1( )
         elif self.format == 'rawjson':
-            if self.version == 4:
-                self._decode_v4rawjson( )
-            else:
-                raise ValueError('Pulse.__init__: unknown version: %i for format %s - can not decode'%(self.version, repr(self.format)))
+            self._decode_v4rawjson( )
+            # else:
+            #     raise ValueError('Pulse.__init__: unknown version: %i for format %s - can not decode'%(self.version, repr(self.format)))
         else:
             ###
             # I don't know what format this is
@@ -587,7 +586,7 @@ class Pulse( ):
 
         #now we get to deal with the stroke solution, fun
 
-        if flatTimeStamp > '2013/09/02T00' and flatTimeStamp < '2013/09/03T00':
+        if flatTimeStamp > '2013-09-02T00' and flatTimeStamp < '2013-09-03T00':
             # print ('2013/09/02 special case')
             #there's a single day format relating to this, which adds in error ellipse info for a little bit
             self.strokesolution = ','.join( fields[10:13] )
@@ -633,21 +632,6 @@ class Pulse( ):
 
         self._update_special_attributes( )
 
-        ###
-        # Early Days
-        # old format for the peak info, and no error ellipse info
-        # LtgFlashPortions_History_ID,FlashPortionGUID,FlashGUID,Lightning_Time,Lightning_Time_String,Latitude,Longitude,Height,Stroke_Type,Amplitude,Stroke_Solution,Offsets,Confidence,LastModifiedTime,LastModifiedBy
-        # 
-        
-        ###
-        # 2011/07/27
-        # Added 'LocationError' field to peaks information
-        # 26217799,feca9005-53e6-436b-876c-7ac73ba3bb27,4fc3ce50-c6f0-45c2-8f07-88b2e66b5f3a,12/15/2011 12:00:00 AM,2011-12-15T00:00:00.442261278,-19.4194781,-52.7551613,19508.1,1,2929,Sensor: offset@err(num;dev;+peak;-peak)=BRS12:783@-0.062(65;0;362;-330) BRS17:1396@1.017(9;0;675;-677) BRS34:1556@-2.222(28;0;693;-763) BRS20:1682@0.433(6;0;;-504) BRSP2:1685@0.341(11;0;295;-325) BRSP1:1858@3.298(10;0;3705;-4359) BRS19:1985@-1.445(12;0;402;-458) RDJNR:2463@-0.430(9;0;264;-300) ;LocationError=0.257;,"BRS12=783,BRS17=1396,BRS34=1556,BRS20=1682,BRSP2=1685,BRSP1=1858,BRS19=1985,RDJNR=2463,",84,12/14/2011 7:00:08 PM,LtgInsertFlashPortion_pr
-        # WWLLN
-        # 629567969,106329a2-494c-4f69-b9cb-d2eae6e1d70a,289c3a91-5ad3-4da5-b4d4-67f97a1e401f,12/31/2012 12:00:00 AM,2012-12-31T00:00:00.541717   ,6.9502,96.1566,0,0,-33491,,"0=0,2=0,5=0,6=0,35=0,65=0,68=0,77=0,",100,12/30/2012 7:00:12 PM,LtgInsertFlashPortion_pr
-        # elif timestamp < '':
-        #     self.__decode_flat_2011( )
-
 
     def _decode_2010_strokesolution( self ):
         #we can detect wwlln solutions from the timestamp with these solutions
@@ -659,18 +643,19 @@ class Pulse( ):
         elif self.timestamp < '2013-06-05T00:00:00' and self.strokesolution.strip() is "":
             self.type = 40
         if 'LocationError=' in self.strokesolution:
-            print (self.timestamp, 'Early+ Days' )
+            # print (self.timestamp, 'Early+ Days' )
             locationError = float( self.strokesolution.split( 'LocationError=' )[1][:-1] )
             self.eemajor = locationError
             self.eeminor = locationError
         else:
-            print (self.timestamp, 'Early Days' )
+            pass
+            # print (self.timestamp, 'Early Days' )
     
     def _decode_2013_strokesolution( self ):
         #this format shows up for 1 day of data only, because of course it does
         #strokesolution = "{"errorEllipse":{"majorAxis":2.923,"minorAxis":0.249,"bearing":79.8}}"
         
-        print (self.timestamp, 'Special Day' )
+        # print (self.timestamp, 'Special Day' )
         headerConversion = {
             "errorEllipse":"errorellipse",
         }
@@ -695,11 +680,11 @@ class Pulse( ):
         if ';LocationError=' in self.strokesolution:
             locationError = float( self.strokesolution.split( ';LocationError=' )[1].strip( '"' ).strip( ';' ) )
             strokeSoltuion = self.strokesolution.split( ';LocationError=' )[0]
-            print (self.timestamp, 'Intermediate Days' )
+            # print (self.timestamp, 'Intermediate Days' )
         else:
             strokeSoltuion = self.strokesolution
             locationError = None
-            print (self.timestamp, 'Modern Days' )
+            # print (self.timestamp, 'Modern Days' )
         try:
             dic = json.loads( strokeSoltuion.strip('"') )
             headerConversion = {
@@ -724,7 +709,6 @@ class Pulse( ):
             if locationError is not None:
                 self.eemajor = locationError
                 self.eeminor = locationError
-
 
 
     def _decode_v2ascii( self ):
@@ -1071,7 +1055,6 @@ class Pulse( ):
         
         return strokeSolutionStr
         
-
     def printout(self):
         '''
         returns string of formatted decoded data
@@ -1141,6 +1124,7 @@ class Flash( ):
             '''
 
         # store the initializing string, just in case
+        if isinstance( messageString, bytes ): messageString = messageString.decode()   #python3 compatibility shit for gzip files
         self.messageString = messageString
         self.version       = version
         self.format        = format
@@ -1167,9 +1151,10 @@ class Flash( ):
         self.starttimestamp=None #Time of the first pulse in the flash
         self.starttime = None   #unix epoch time - float number of seconds since 1970. Only precise to microseconds
         self.endtime   = None   #unix epoch time - float number of seconds since 1970. Only precise to microseconds
+        self.endtimestamp= None #time of the last pulse in the flash
         self.startepoch= None   #unix epoch time - int number of seconds since 1970.
         self.startnano = None   #integer number of nanoseconds after the startepoch 
-        self.duration  = None   #duration of the flash in nanoseconds
+        self.duration  = 0      #duration of the flash in nanoseconds
         self.pulses    = []     #a list of pulse objects (may be empty)
 
 
@@ -1195,6 +1180,10 @@ class Flash( ):
             self._decode_edw1( )
         elif self.format == 'rawjson':
             self._decode_v4rawjson( )
+        elif self.format == 'oneminute':
+            self._decode_oneminute( )
+        elif self.format == 'flat':
+            self._decode_flat( )
         else:
             ###
             # I don't know what format this is
@@ -1585,6 +1574,115 @@ class Flash( ):
         #special fields (time)
         self._update_special_attributes( )
 
+    def _decode_oneminute( self ):
+        """
+        This data format is legacy and not very good.  But it's used by 
+        the one-minute data-ingest routine, and the R&D archive.  
+        See code for more information
+        """
+        # header
+        #'FlashID,                  Sequential number used by DB
+        # FlashGUID,                GUID for flash
+        # Lightning_Time,           time object in DB, now just time in different format
+        # Lightning_Time_String,    time stamp, accurate to 1ns
+        # Latitude,                 float, degrees
+        # Longitude,                float, degrees
+        # Height,                   int, meters
+        # Stroke_Type,              0 = CG, 1 = IC.  Type 40 not explicit
+        # Amplitude,                int, amperes
+        # Stroke_Solution,          json string where engineering shoves shit that doesn't fit
+        # Confidence,               int, 0-100, meaningless
+        # LastModifiedTime,         timestamp
+        # LastModifiedBy            "LtgInsertFlash_pr"
+
+        # example stroke solution:
+        # WWLLN
+        # "{"st":"2021-11-17T00:00:00.011499000","et":"2021-11-17T00:00:00.011499000","v":null,"ns":5,"im":0,"cm":1,"aa":9.9253,"ia":9.9253,"ao":120.2022,"io":120.2022,"d":0.0,"s":"wwlln"}"
+        # TLN
+        # "{"st":"2021-11-17T00:00:00.263354146","et":"2021-11-17T00:00:00.263354146","v":"4.1.0.6","ns":6,"im":1,"cm":0,"aa":-2.07914,"ia":-2.07914,"ao":-49.77624,"io":-49.77624,"d":0.0,"s":"tln"}"
+        # "st": start timestamp
+        # "et": end timestamp
+        # "v":  version (null for wwlln)
+        # "ns": number sensors
+        # "im": IC Multiplicity
+        # "cm": CG multiplicity
+        # "aa": max latitude
+        # "ia": min latitude
+        # "ao": max longitude
+        # "io": min longitude
+        # "d":  duration in seconds
+        # "s":  source ('wwlln' | 'tln' )
+
+        fields = self.messageString.split(',')
+        self.pulseid   = fields[0]
+        self.pulseguid = fields[1]
+        self.flashguid = fields[2]
+        self.lightningtime = fields[3]
+        self.timestamp = fields[4]
+        self.latitude  = float( fields[5] )
+        self.longitude = float( fields[6] )
+        self.altitude  = float( fields[7] )
+        self.type      = int( fields[8] )
+        self.amplitude = float( fields[9] )
+        #stroke solution, how far do we search?
+        #we key off the beginning and end of the json string
+        iStrokeSolution = 10
+        while fields[iStrokeSolution][-2:] != '}"':
+            iStrokeSolution += 1
+        self.strokesolution = ','.join( fields[10:iStrokeSolution+1] )
+        self._decode_strokesolution()
+        #offsets - here we can count from the end
+        self.offsets = ','.join( fields[iStrokeSolution+1:-3] )
+        self.confidence = fields[-3]
+        self.lastmodifiedtime = fields[-2]
+        self.lastmodifiedby   = fields[-1]
+
+        self._update_special_attributes( )
+
+    def _decode_stroke_solution( self ):
+        ###
+        # the stroke solution is a json string used by the engineers to shove data they don't have a field in the DB to put
+        # it's stupid
+        # right now, this only supports the most recent one-minute file format
+        strokeSolution = self.strokesolution.strip()
+        dic = json.loads( strokeSolution.strip('"') )
+        # "st": start timestamp
+        # "et": end timestamp
+        # "v":  version (null for wwlln)
+        # "ns": number sensors
+        # "im": IC Multiplicity
+        # "cm": CG multiplicity
+        # "aa": max latitude
+        # "ia": min latitude
+        # "ao": max longitude
+        # "io": min longitude
+        # "d":  duration in seconds
+        # "s":  source ('wwlln' | 'tln' )
+        headerConversion = {
+            "st":"starttimestamp",
+            "et":"starttimestamp",
+            "v" :"version",
+            "ns":"numsensors",
+            "im":"icmultiplicity",
+            "cm":"cgmultiplicity",
+            "aa":"ullatitude",  #max lat on the top
+            "ia":"lrlatitude",  #min lat on the bottom
+            "ao":"lrlongitude", #max lon on the right
+            "io":"ullongitude", #min lon on the left
+            "d": "duration",
+            "s": "source",
+        }
+        for key in dic:
+            if key in headerConversion:
+                setattr( self, headerConversion[key], dic[key] )
+        #units conversion
+        #duration is spec'd in seconds for some reason
+        if hasattr( self, 'duration' ):
+            self.duration = int( self.duration* 1000000000 )
+        #check for wwlln
+        if hasattr( self, "source" ):
+            if 'wln' in self.source:
+                self.type = 40
 
     def _update_special_attributes( self , v2=False):
         '''
