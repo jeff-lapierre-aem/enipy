@@ -1180,7 +1180,8 @@ class Flash( ):
             self._decode_edw1( )
         elif self.format == 'rawjson':
             self._decode_v4rawjson( )
-        elif self.format == 'oneminute':
+        #for flashes, oneminute and flat are the same
+        elif self.format == 'oneminute' or self.format=='flat':
             self._decode_oneminute( )
         elif self.format == 'flat':
             self._decode_flat( )
