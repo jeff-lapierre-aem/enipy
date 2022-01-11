@@ -1642,6 +1642,11 @@ class Flash( ):
         # 2017/09/15 they switch from | to , deliniated json for some reason
         if '|' in strokeSolution:
             strokeSolution = strokeSolution.replace( '|', ',' )
+        
+        # prior to 2014/07/01 stroke solution is empty
+        if strokeSolution == '':
+            return self._generate_null_strokesolution()
+
         dic = json.loads( strokeSolution )
         # "st": start timestamp
         # "et": end timestamp
@@ -1687,7 +1692,35 @@ class Flash( ):
                 if self.version is None:
                     self.type = 40
 
-    def _update_special_attributes( self , v2=False):
+    def _generate_null_strokesolution( self ):
+        """Generates fill values for the things in stroke solution in the case one doesn't exist
+        """
+        # "st": start timestamp
+        # "et": end timestamp
+        # "v":  version (null for wwlln)
+        # "ns": number sensors
+        # "im": IC Multiplicity
+        # "cm": CG multiplicity
+        # "aa": max latitude
+        # "ia": min latitude
+        # "ao": max longitude
+        # "io": min longitude
+        # "d":  duration in seconds
+        # "s":  source ('wwlln' | 'tln' )
+
+        self.starttimestamp = self.timestamp
+        self.endtimestamp   = self.timestamp
+        self.duration = 0
+        self.numsensors = 0
+        self.icmultiplicity = 0
+        self.cgmultiplicity = 0
+        self.ullatitude = self.latitude
+        self.lrlatitude = self.latitude
+        self.ullongitude = self.longitude
+        self.lrlongitude = self.longitude
+        self.source = 'tln'
+
+    def _update_special_attributes( self ):
         '''
         Updates a small number of special fields which don't come directly 
         from the feed message string
@@ -1700,39 +1733,65 @@ class Flash( ):
         #height, is named 'icheight'
         if hasattr( self, 'icheight' ):
             self.height = self.icheight
-        #timestamp is named time
-        #if hasattr( self, 'time' ):
-            #self.timestamp = self.time
-        #starttimestamp is named starttime
-        #if hasattr( self, 'starttime' ):
-            #self.starttimestamp = self.starttime
 
-        # If v2 is true, it means that we are loading data from ENIPY2, which does not have epoch and nano, so we skip this part.
-        if not v2:
-            #convert timestamp to epoch and nano, or vice versa (depending on binary or ascii)
-            if self.epoch is None:
-                #try generating from time stamp, 
-                #this happens in ascii feeds
-                self.epoch, self.nano = timestamp2epochnano( self.timestamp )
-                self.time = self.epoch + self.nano/1.e9
-            elif self.timestamp is None:
-                #generate the timestamp from the epoch and nano
-                self.timestamp = epoch2timestamp( self.epoch ) + '.%09i'%self.nano
+        #convert timestamp to epoch and nano, or vice versa (depending on binary or ascii)
+        if self.epoch is None:
+            #try generating from time stamp, 
+            #this happens in ascii feeds
+            self.epoch, self.nano = timestamp2epochnano( self.timestamp )
+            self.time = self.epoch + self.nano/1.e9
+        elif self.timestamp is None:
+            #generate the timestamp from the epoch and nano
+            self.timestamp = epoch2timestamp( self.epoch ) + '.%09i'%self.nano
+    
+        #start time
+        if self.starttimestamp is not None:
+            #try generating from time stamp, 
+            #this happens in most ascii based formats
+            self.startepoch, self.startnano = timestamp2epochnano( self.starttimestamp )
+            self.starttime = self.startepoch + self.startnano/1.e9
+        elif self.startepoch is not None and self.startnano is not None:
+            #we can also generate of the epoch and nano values, this happens in binary formats
+            self.starttimestamp = epoch2timestamp( self.startepoch ) + '.%09i'%self.startnano
+            self.starttime = self.startepoch + self.startnano/1.e9
+        elif self.starttime is not None:
+            #used in state files, how did we get here
+            #we can generate off the start time, but it's not as accurate
+            self.startepoch = int( self.starttime )
+            self.startnano  = int( 1000000000 * (self.starttime-self.startepoch) )
+            self.starttimestamp = epoch2timestamp( self.startepoch ) + '.%09i'%self.startnano
+        else:
+            #we have no starttime information, generate a default
+            self.starttimestamp = self.timestamp
+            self.startepoch, self.startnano = timestamp2epochnano( self.starttimestamp )
+            self.starttime = self.startepoch + self.startnano/1.e9
         
-            #start time
-            if self.startepoch is None and self.starttimestamp is not None:
-                #try generating from time stamp, 
-                #this happens in ascii feeds
-                self.startepoch, self.startnano = timestamp2epochnano( self.starttimestamp )
-                self.starttime = self.startepoch + self.startnano/1.e9
-                self.endepoch, self.endnano = timestamp2epochnano( self.endtimestamp )
-                self.endtime = self.endepoch + self.endnano/1.e9
-            elif self.starttimestamp is None and self.startepoch is not None and self.startnano:
-                #generate the timestamp from the epoch and nano
-                self.starttimestamp = epoch2timestamp( self.startepoch ) + '.%09i'%self.startnano
-                self.endtimestamp = epoch2timestamp( self.endepoch ) + '.%09i'%self.endnano
+        #end time, all the same shit as above, one more time but a little different
+        if self.endtimestamp is not None:
+            #easy case, convert
+            self.endepoch, self.endnano = timestamp2epochnano( self.endtimestamp )
+            self.endtime = self.endepoch + self.endnano/1.e9
+        elif self.endepoch is not None and self.endnano is not None:
+            #also easy case, convert, this may happen in binary formats, or maybe not
+            self.endtimestamp = epoch2timestamp( self.endepoch ) + '.%09i'%self.endnano
+            self.endtime = self.endepoch + self.endnano/1.e9
+        elif self.endtime is not None:
+            self.endepoch = int( self.endtime )
+            self.endnano  = int( 1000000000 * (self.endtime-self.endepoch) )
+            self.endtimestamp = epoch2timestamp( self.endepoch ) + '.%09i'%self.endnano
+        else:
+            #maybe we can regenerate from starttime and duration?
+            self.endepoch = self.startepoch
+            self.endnano  = self.startnano + self.duration
+            if self.endnano > 1000000000:
+                self.endepoch += int( self.endnano//1000000000 )
+                self.endnano %= 1000000000
+            self.endtime = self.endepoch + self.endnano/1.e9
+            self.endtimestamp = epoch2timestamp( self.endepoch ) + '.%09i'%self.endnano
+
 
         #V2 multiplicity to IC and CG multiplicity
+        #ascii format gives only total multiplicity, not individual values
         if self.multiplicity is not None:
             if self.type == 1:
                 self.icmultiplicity = self.multiplicity
@@ -1740,6 +1799,20 @@ class Flash( ):
             else:
                 self.cgmultiplicity = self.multiplicity
                 self.icmultiplicity = 0
+
+        ################################################
+        # Fill Values
+        ###
+        #bounding box stuff
+        if self.ullatitude is None: self.ullatitude = self.latitude
+        if self.lrlatitude is None: self.lrlatitude = self.latitude 
+        if self.ullongitude is None: self.ullongitude = self.longitude
+        if self.lrlongitude is None: self.lrlongitude = self.longitude
+
+        for key in self._altKeys:
+            if hasattr( self, key ):
+                #set the standardized version
+                setattr( self, self._altKeys[key], getattr( self, key) )
 
     def add_pulse( self, pulse, update=False, v2=False ):
         #adds a pulse to the list of pulses
