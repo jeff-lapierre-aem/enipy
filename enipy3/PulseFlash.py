@@ -4,6 +4,7 @@ from __future__ import absolute_import
 from __future__ import print_function
 from __future__ import division
 from __future__ import unicode_literals
+from email.mime import base
 from io import IOBase, open   #needed for python 3 file instance checking
 #needed for string instance checking
 try: basestring
@@ -11,7 +12,7 @@ except NameError:
     basestring = (str, bytes)
     
 # from common import *
-from .common import epoch2timestamp, timestamp2epochnano
+from .common import epoch2timestamp, timestamp2epochnano, string2number
 
 #basic python libraries
 import struct, datetime, json, time, ast, os
@@ -966,7 +967,18 @@ class Pulse( ):
         #as the attributes of the json string (almost), the outliers we handle with 
         #_update_sepcial_attributes
         for key in jsonDict.keys():
-            setattr( self, key.lower(), jsonDict[key] )
+            
+            value = jsonDict[key]
+            key = key.lower()
+
+            if isinstance( value, basestring ):
+                #lets see if we can convert this to a number
+                try:
+                    value = string2number( value )
+                except:
+                    #I guess we keep it a string
+                    pass
+            setattr( self, key, value )
         
         #the format of the error ellipse information is a little different
         if self.errorellipse is not None:
@@ -993,8 +1005,6 @@ class Pulse( ):
         # #timestamp is name time
         # if hasattr( self, 'time' ):
         #     self.timestamp = self.time
-        
-
 
         # If v2 is true, it means that we are loading data from ENIPY2, which does not have epoch and nano, so we skip this part.
         if not v2:
@@ -1114,6 +1124,7 @@ class Flash( ):
                      'ic_multiplicity':'icmultiplicity', 
                      'cg_multiplicigy':'cgmultiplicity',
                      'number_of_sensors':'numsensors'}
+
     def __init__( self, messageString=None, version=3, format='ascii' ):
         '''
         initializes pulse instance
@@ -1555,7 +1566,18 @@ class Flash( ):
         #as the attributes of the json string (almost), the outliers we handle with 
         #_update_sepcial_attributes
         for key in jsonDict.keys():
-            if key.lower() == 'pulses':
+            
+            value = jsonDict[key]
+            key = key.lower()
+            if isinstance( value, basestring ):
+                #lets see if we can convert this to a number
+                try:
+                    value = string2number( value )
+                except:
+                    #I guess we keep it a string
+                    pass
+
+            if key == 'pulses':
                 #we need to decode the pulses too
                 self.pulses = []
                 for pdict in jsonDict[key]:
@@ -1563,7 +1585,8 @@ class Flash( ):
                     pulse = Pulse( messageString, version=4, format='rawjson' )
                     self.pulses.append( pulse )
             else:
-                setattr( self, key.lower(), jsonDict[key] )
+                setattr( self, key, value )
+
         #we need to handle a change in format for the bounding box, even though the new format is better
         #for backwards compatibility reasons
         self.maxlatitude  = self.boundingbox[0][1]

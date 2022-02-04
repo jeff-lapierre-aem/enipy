@@ -2,6 +2,12 @@ import time, calendar
 import numpy as np
 from .constants import *
 
+def string2number( value ):
+    if '.' in value:
+        return float( value )
+    else:
+        return int( value )
+
 def median( arr ):
     #don't sort in place, python has pointer
     arr = sorted( arr )
