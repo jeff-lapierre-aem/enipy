@@ -89,7 +89,7 @@ def oblate_distance( pt1, pt2, ):
     
     #for very small distances, we run into a divide by 0 error
     #so for these, we switch over to a different algorithm which executes a little faster
-    if L**2+G**2 < 0.0001:
+    if L**2+G**2 < 0.000001:
         # print ('pythag', L, G )
         #use pythagorean approximation, it's less accurate but good enough
 
@@ -148,6 +148,26 @@ def spherical_bearing( pt1, pt2 ):
     x = sin(lon2-lon1)*cos(lat2)
     y = cos(lat1)*sin(lat2) - sin(lat1)*cos(lat2)*cos(lon2-lon1)
     return np.arctan2( x, y )*180/np.pi
+
+def rngbrg2latlon( rng, brg, pt ):
+    """converts range and bearing from a lat-lon point to a lat-lon point
+    Based on a spherical model of the earth, so results are approximate
+    """
+    ###
+    # gonna need these.  Maybe they've already been imported, but 
+    # it won't hurt to do it again
+    from numpy import arcsin, arctan2, sin, cos, pi
+    
+    lat1 = pt[0]*pi/180
+    lon1 = pt[1]*pi/180
+    
+    d = rng/R_EARTH
+    
+    lat2 = arcsin( sin(lat1)*cos(d) + cos(lat1)*sin(d)*cos(brg) )
+    lon2 = lon1 + arctan2( sin(brg)*sin(d)*cos(lat1), cos(d)-sin(lat1)*sin(lat2) )
+    
+    #lat and lon should be returned in degrees
+    return lat2*180/pi, lon2*180/pi
 
 ########################################################################
 # Time Functions   
