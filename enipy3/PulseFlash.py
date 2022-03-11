@@ -297,6 +297,7 @@ class Report( ):
         
         #m is either a mask, or an int
         if isinstance( m, int ):
+            timeStamp = epoch2timestamp( self.time[m] ) + '.%09i'%(1000000000*(self.time[m]%1))
             if self.grouping == 'pulse':
                 pulse = Pulse()
                 pulse.version       = None # Does not exists in Reports
@@ -306,7 +307,7 @@ class Report( ):
                 pulse.type      = self.type[m]         #0 CG, 1 IC, 40 WWLLN
                 pulse.latitude  = self.lat[m]          #in decimal degrees
                 pulse.longitude = self.lon[m]          #in decimal degrees
-                pulse.timestamp = None                 #does not exists in Reports
+                pulse.timestamp = timeStamp            #does not exists in reports, but I made it
                 pulse.time      = self.time[m]         #unix epoch time - float number of seconds since 1970. Only precise to microseconds
                 pulse.amplitude = self.amplitude[m]    #in Amps
                 pulse.altitude  = self.altitude[m]     #in meters above sealevel
@@ -319,7 +320,8 @@ class Report( ):
                     pulse.nano      = self.nano[m]         #integer number of nanoseconds after the epoch 
                 except AttributeError:
                     # This is an ENIPY3 sttribute. Probably loading data from ENIPY2
-                    pass
+                    pulse.epoch     = int(pulse.time)
+                    pulse.nano      = int(1000000000*(pulse.time%1))
                 pulse._update_special_attributes(v2=True)
                 return pulse
             elif self.grouping == 'flash':
@@ -327,13 +329,15 @@ class Report( ):
                 flash.version       = None # Does not exists in Reports
                 flash.format        = 'report'
 
+                
                 #initialize all possible values for a flash, in case the message string doesn't include all information
                 flash.type      = self.type[m]              #0 CG, 1 IC, 40 WWLLN
                 flash.latitude  = self.lat[m]               #in decimal degrees
                 flash.longitude = self.lon[m]               #in decimal degrees
-                flash.timestamp = None                      #does not exists in reports
-                flash.peakcurrent=self.peakcurrent[m]       #in Amps
+                flash.timestamp = timeStamp                 #does not exists in reports, but I made it
+                flash.amplitude = self.amplitude[m]       #in Amps
                 flash.height    = self.altitude[m]          #in meters above sealevel
+                flash.altitude  = self.altitude[m]          #in meters above sealevel
                 flash.numsensors= self.numsensors[m]        #the number of sensors which contributed to the solution
                 flash.icmultiplicity=self.icmultiplicity[m] #number of IC pulses included in this flash
                 flash.cgmultiplicity=self.cgmultiplicity[m] #number of CG pulses included in this flash
@@ -341,18 +345,26 @@ class Report( ):
                 flash.minlatitude= self.minlatitude[m]      #lower right (min) latitude
                 flash.minlongitude=self.minlongitude[m]     #upper left (min) longitude
                 flash.maxlongitude=self.maxlongitude[m]     #lower right (max) longitude
+                flash.time      = self.time[m]
                 flash.starttime = self.starttime[m]         #unix epoch time - float number of seconds since 1970. Only precise to microseconds
                 flash.endtime   = self.endtime[m]           #unix epoch time - float number of seconds since 1970. Only precise to microseconds
-                flash.duration  = self.duration[m]          #duration of the flash in nanoseconds
+                # flash.duration  = self.duration[m]          #duration of the flash in nanoseconds, apparently isn't in reports
                 try:
                     flash.epoch     = self.epoch[m]             #unix epoch time - integer number of seconds since 1970
                     flash.nano      = self.nano[m]              #integer number of nanoseconds after the epoch 
                     flash.startepoch= self.startepoch[m]        #unix epoch time - int number of seconds since 1970.
                     flash.startnano = self.startnano[m]         #integer number of nanoseconds after the startepoch 
+                    flash.endepoch  = self.endepoch[m]          #unix epoch time - int number of seconds since 1970.
+                    flash.endnano   = self.endnano[m]           #integer number of nanoseconds after the startepoch 
                 except AttributeError:
                     # This is an ENIPY3 sttribute. Probably loading data from ENIPY2
-                    pass
-                flash._update_special_attributes(v2=True)
+                    flash.epoch     = int(flash.time)
+                    flash.nano      = int(1000000000*(flash.time%1))
+                    flash.startepoch= int(flash.starttime)
+                    flash.startnano = int(1000000000*(flash.starttime%1))
+                    flash.endepoch  = int(flash.endtime)
+                    flash.endnano   = int(1000000000*(flash.endtime%1))
+                flash._update_special_attributes()#v2=True)
                 return flash
         else:
             raise ValueError('Report.pop_event: Error, Pop_event takes an int')
