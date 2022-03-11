@@ -227,7 +227,7 @@ class Report( ):
         arr[2] = ob.lat
         arr[3] = ob.lon
         arr[4] = ob.amplitude
-        arr[5] = ob.height
+        arr[5] = ob.altitude
         arr[6] = ob.numsensors
 
         #flash specific fields
@@ -313,7 +313,7 @@ class Report( ):
                 pulse.numsensors= self.numsensors[m]   #the number of sensors which contributed to the solution
                 pulse.eemajor   = self.eemajor[m]      #error ellipse major axis, in km
                 pulse.eeminor   = self.eeminor[m]      #error ellipse minor axis, in km 
-                pulse.eebearing = self.eebearing       #error ellipse bearing in degrees
+                pulse.eebearing = self.eebearing[m]    #error ellipse bearing in degrees
                 try:
                     pulse.epoch     = self.epoch[m]        #unix epoch time - integer number of seconds since 1970
                     pulse.nano      = self.nano[m]         #integer number of nanoseconds after the epoch 
