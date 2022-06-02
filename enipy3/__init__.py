@@ -5,6 +5,7 @@ from .PulseFlash import *
 from . import Ltg
 from . import Feed
 from . import Station
+from . import Maps
 #try importing the distance library
 try:
     from . import distance
