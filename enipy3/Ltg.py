@@ -1242,7 +1242,7 @@ class LtgPortion( ):
         iExpected = dt.argmin()
         if dt[iExpected] > self.postTrigger and dt[iExpected] > self.preTrigger:
             #there are no samples to work with 
-            print ('no samples found')
+            # print ('no samples found')
             return
 
         # first find the starting sample
