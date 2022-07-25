@@ -140,7 +140,7 @@ def draw_map_grid( figMap, meridians=None, parallels=None, spacing=None, ticklab
         x, y = figMap( lons, lats )
         yticks.append( y[0] )
         if ticklabels:
-            ytick_labels.append( '%1.1f'%p )
+            ytick_labels.append( '%1.2f'%p )
         # ytick_labels.append( repr(p) )
         #plot the line
         figMap.plot( x, y, **kwargs )
@@ -152,7 +152,7 @@ def draw_map_grid( figMap, meridians=None, parallels=None, spacing=None, ticklab
         x, y = figMap( lons, lats )
         xticks.append( x[0] )
         if ticklabels:
-            xtick_labels.append( '%1.1f'%m )
+            xtick_labels.append( '%1.2f'%m )
         #~ xtick_labels.append( repr(m) )
         #plot the line
         figMap.plot( x, y, **kwargs )
