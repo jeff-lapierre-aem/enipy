@@ -178,23 +178,23 @@ class Report( ):
             else:
                 raise Exception ('%s is incompatible'%repr( ob ) )
     
-        elif self.grouping is 'pulse' and isinstance( ob, Flash ):
+        elif self.grouping == 'pulse' and isinstance( ob, Flash ):
             if len( ob.pulses ) > 0:
                 self.append( ob.pulses, update=False )
 
-        elif self.grouping is 'pulse' and isinstance( ob, Pulse ):
+        elif self.grouping == 'pulse' and isinstance( ob, Pulse ):
             arr = self.decode( ob )
             N = self._arr.shape
             self._arr.resize( [N[0]+1, N[1]], refcheck=False )
             self._arr[N[0]:] = arr
 
-        elif self.grouping is 'flash' and isinstance( ob, Flash ):
+        elif self.grouping == 'flash' and isinstance( ob, Flash ):
             arr = self.decode( ob )
             N = self._arr.shape
             self._arr.resize( [N[0]+1, N[1]], refcheck=False )
             self._arr[N[0]:] = arr
 
-        elif self.grouping is None:
+        elif self.grouping == None:
             #then we haven't created the array yet
             if isinstance( ob, Pulse):
                 self.grouping = 'pulse'
@@ -250,7 +250,7 @@ class Report( ):
 
     def update(self):
         #this sets the helper strings
-        if self.grouping is None:
+        if self.grouping == None:
             #then no data could have been set yet, just return
             return None
         
@@ -386,7 +386,7 @@ class Report( ):
             #then it's a file
             outFile = filelike
         else:
-            raise Exception, '%s does not seem to be writeable'%repr(filelike)
+            raise Exception( '%s does not seem to be writeable'%repr(filelike) )
 
         if self.grouping == 'pulse':
             #do pulse stuff
@@ -734,10 +734,10 @@ class Pulse( ):
         #we can detect wwlln solutions from the timestamp with these solutions
         #in the beginning, the timestamps for wwlln solutions were shorter
         #during this time, there was a period in 2010 when all stroke solutions were empty for some reason
-        if self.timestamp < '2013-06-05T00:00:00' and len( self.timestamp ) < 29 and self.strokesolution.strip() is "":
+        if self.timestamp < '2013-06-05T00:00:00' and len( self.timestamp ) < 29 and self.strokesolution.strip() == "":
             self.type = 40
         #that changed on 2013/06/05, after this the stroke solution is always populated for non-wwlln strokes
-        elif self.timestamp < '2013-06-05T00:00:00' and self.strokesolution.strip() is "":
+        elif self.timestamp < '2013-06-05T00:00:00' and self.strokesolution.strip() == "":
             self.type = 40
         if 'LocationError=' in self.strokesolution:
             # print (self.timestamp, 'Early+ Days' )
