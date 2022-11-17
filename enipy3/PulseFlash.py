@@ -372,6 +372,90 @@ class Report( ):
         #update the helper arrays
         self.update()
 
+    def write_csv( self, filelike, mode='w', header=True ):
+        """writes the output to a file, using the semi-standard csv format 
+        used by EN R&D for a long time now
+        """
+
+        #open the input file for reading
+        if isinstance( filelike, basestring ):
+            #it's a string, try and open
+            outFile = open( filelike, mode )
+
+        elif hasattr( filelike, 'write' ):
+            #then it's a file
+            outFile = filelike
+        else:
+            raise Exception, '%s does not seem to be writeable'%repr(filelike)
+
+        if self.grouping == 'pulse':
+            #do pulse stuff
+            self._write_csv_pulse( outFile, header )
+        elif self.grouping == 'flash':
+            #do flash stuff
+            self._write_csv_flash( outFile, header )
+        else:
+            raise Exception( 'Unknown grouping %s for csv output'%(repr(self.grouping)) )
+
+    def _write_csv_pulse( self, outFile, header=True ):
+
+        f = outFile
+        
+        # first we write the header line
+        if header:
+            f.write('type,timestamp,latitude,longitude,peakcurrent,icheight,numbersensors,majoraxis,minoraxis,bearing\n')
+        
+        # then we loop through the sources, and write each line
+        for i in range( len( self.time ) ):
+            S = ''
+            S += ('%i, '%self.type[i]).rjust( 4 )
+            S += ('%s, '%epoch2timestamp( self.time[i] ) + '.%09i'%((self.time[i]%1)*1000000000)).rjust(30)
+            S += ('%3.6f, '%self.lat[i]).rjust( 12 )
+            S += ('%3.6f, '%self.lon[i]).rjust( 12 )
+            S += ('%i, '%self.amplitude[i]).rjust( 8 )
+            S += ('%i, '%self.height[i]).rjust( 6 )
+            S += ('%i, '%self.numSensors[i]).rjust( 5 )
+            S += ('%1.2f, '%self.eeMajor[i]).rjust( 5 )
+            S += ('%1.2f, '%self.eeMinor[i]).rjust( 5 )
+            S += ('%1.2f  '%self.eeBearing[i]).rjust( 5 )
+            S += '\n'
+            #~ print S
+            f.write(S)
+        
+    def _write_csv_flash( self, outFile, header=True  ):
+        f = outFile
+        
+        if header:
+            # first we write the header line
+            f.write( 'type,timestamp,latitude,longitude,peakcurrent,icheight,numbersensors,icmultiplicity,cgmultiplicity,starttime,endtime,duration,ullatitude,ullongitude,lrlatitude,lrlongitude\n' )
+        """
+        type,timestamp,latitude,longitude,peakcurrent,
+        icheight,numbersensors,icmultiplicity,cgmultiplicity,
+        starttime,endtime,duration,ullatitude,ullongitude,lrlatitude,lrlongitude\n
+        """
+        for i in range( len( self.time ) ):
+            S = ''
+            S += ('%i, '%self.type[i]).rjust( 4 )
+            S += ('%s, '%epoch2timestamp( self.time[i] ) + '.%09i'%((self.time[i]%1)*1000000000)).rjust(30)
+            S += ('%3.6f, '%self.lat[i]).rjust( 12 )
+            S += ('%3.6f, '%self.lon[i]).rjust( 12 )
+            S += ('%i, '%self.amplitude[i]).rjust( 8 )
+            S += ('%i, '%self.height[i]).rjust( 6 )
+            S += ('%i, '%self.numSensors[i]).rjust( 5 )
+            S += ('%i, '%self.icMultiplicity[i]).rjust( 5 )
+            S += ('%i, '%self.cgMultiplicity[i]).rjust( 5 )
+            S += ('%s, '%epoch2timestamp( self.startTime[i] ) + '.%09i'%((self.startTime[i]%1)*1000000000)).rjust(30)
+            S += ('%s, '%epoch2timestamp( self.endTime[i] ) + '.%09i'%((self.endTime[i]%1)*1000000000)).rjust(30)
+            S += ('%1.6f, '%(self.endTime[i]-self.startTime[i])).rjust( 10 )
+            S += ('%3.6f, '%self.ulLatitude[i]).rjust( 12 )
+            S += ('%3.6f, '%self.ulLongitude[i]).rjust( 12 )
+            S += ('%3.6f, '%self.lrLatitude[i]).rjust( 12 )
+            S += ('%3.6f  '%self.lrLongitude[i]).rjust( 12 )
+            S += '\n'
+            #~ print S
+            f.write(S)
+
+
 class Pulse( ):
     """Pulse
     This is a general class for an ENTLN located 'pulse'.  One lightning 
