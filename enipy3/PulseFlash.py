@@ -12,7 +12,7 @@ except NameError:
     basestring = (str, bytes)
     
 # from common import *
-from .common import epoch2timestamp, timestamp2epochnano, string2number
+from enipy3.common import epoch2timestamp, timestamp2epochnano, string2number
 
 #basic python libraries
 import struct, datetime, json, time, ast, os
@@ -259,7 +259,8 @@ class Report( ):
                 #we don't have any data yet.  Probably we should just copy the data over
                 if self.grouping is None or self.grouping == ob.grouping:
                     #we don't have any data, just copy data from the other report over
-                    self.strType = ob.strType
+                    #self.strType = ob.strType
+                    self.grouping = ob.grouping
                     self._arr = ob._arr.copy()
                 else:
                     raise Exception( 'Attempting to append Report of grouping %s to Report to grouping %s'%(ob.grouping, self.grouping) )
@@ -288,15 +289,23 @@ class Report( ):
 
         elif self.grouping == 'pulse' and isinstance( ob, Pulse ):
             arr = self.decode( ob )
-            N = self._arr.shape
-            self._arr.resize( [N[0]+1, N[1]], refcheck=False )
-            self._arr[N[0]:] = arr
+            if self._arr is not None:
+                N = self._arr.shape
+                self._arr.resize( [N[0]+1, N[1]], refcheck=False )
+                self._arr[N[0]:] = arr
+            else:
+                N = arr.shape[0]
+                self._arr = arr.reshape( [1,N] ).copy()
 
         elif self.grouping == 'flash' and isinstance( ob, Flash ):
             arr = self.decode( ob )
-            N = self._arr.shape
-            self._arr.resize( [N[0]+1, N[1]], refcheck=False )
-            self._arr[N[0]:] = arr
+            if self._arr is not None:
+                N = self._arr.shape
+                self._arr.resize( [N[0]+1, N[1]], refcheck=False )
+                self._arr[N[0]:] = arr
+            else:
+                N = arr.shape[0]
+                self._arr = arr.reshape( [1,N] ).copy()
 
         elif self.grouping == None:
             #then we haven't created the array yet
@@ -648,6 +657,9 @@ class Pulse( ):
             #otherwise we have some built in headers based on the version
             elif self.version == 1:
                 self.header = 'type,timestamp,latitude,longitude,peakcurrent,icheight,numbersensors,majoraxis,minoraxis,bearing'
+                self._decode_csv( )
+            elif self.version == 2:
+                self.header = 'FlashPortionID,FlashPortionGUID,FlashGUID,Lightning_Time,Lightning_Time_String,Latitude,Longitude,Height,Stroke_Type,Amplitude,Stroke_Solution,Offsets,Confidence,LastModifiedTime,LastModifiedBy'
                 self._decode_csv( )
             else:
                 raise ValueError('Pulse.__init__: unknown version: %i for format %s - can not decode'%(self.version, repr(self.format)))
@@ -1160,7 +1172,18 @@ class Pulse( ):
             }"""
         #because this is a json object, we can use the same base methods as used in V3
         # first we decode the json string, this puts everything into a dictionary
-        jsonDict = json.loads( self.messageString )
+        try:
+            jsonDict = json.loads( self.messageString )
+        except json.decoder.JSONDecodeError:
+            # Apparently json cannot handle None values, so need to replace those with null
+            jsonDict = json.loads( self.messageString.replace('None','null') )
+        
+        try:
+            jsonDict.keys()
+        except AttributeError:
+            # json string is probably coming from python output, which is slightly wrong
+            # do some reformatting for it to work.
+            jsonDict = json.loads( self.messageString.strip().replace('\\','').replace('"{','{').replace('}"','}') )
 
         #apply all the keys as attributes to self
         #this works so easy because the attributes of this object are named the same 
@@ -1181,10 +1204,20 @@ class Pulse( ):
             setattr( self, key, value )
         
         #the format of the error ellipse information is a little different
-        if self.errorellipse is not None:
-            self.eemajor = self.errorellipse['majorAxis']
-            self.eeminor = self.errorellipse['minorAxis']
-            self.eebearing = self.errorellipse['majorAxisBearing']
+        try:
+            if self.errorellipse is not None:
+                self.eemajor = self.errorellipse['majorAxis']
+                self.eeminor = self.errorellipse['minorAxis']
+                self.eebearing = self.errorellipse['majorAxisBearing']
+        except AttributeError: # Handle new field naming convention as of v2.1.2(?)
+            if self.ee is not None:
+                self.eemajor = self.ee['eea']
+                self.eeminor = self.ee['eei']
+                self.eebearing = self.ee['eeb']
+        
+        if self.timestamp == None: # Handle new field naming convention as of v2.1.2(?)
+            self.timestamp = self.ts
+            self.numsensors = self.nsens
         
         #special fields (time)
         self._update_special_attributes( )
@@ -1205,6 +1238,9 @@ class Pulse( ):
         # #timestamp is name time
         # if hasattr( self, 'time' ):
         #     self.timestamp = self.time
+        if type(self.lat) == str:
+            self.lat = float(self.lat)
+            self.lon = float(self.lon)
 
         # If v2 is true, it means that we are loading data from ENIPY2, which does not have epoch and nano, so we skip this part.
         if not v2:
@@ -1760,6 +1796,13 @@ class Flash( ):
         #because this is a json object, we can use the same base methods as used in V3
         # first we decode the json string, this puts everything into a dictionary
         jsonDict = json.loads( self.messageString )
+        
+        try:
+            jsonDict.keys()
+        except AttributeError:
+            # json string is probebly coming from python output, which is slightly wrong
+            # do some reformatting for it to work.
+            jsonDict = json.loads( self.messageString.strip().replace('\\','').replace('"{','{').replace('}"','}') )
 
         #apply all the keys as attributes to self
         #this works so easy because the attributes of this object are named the same 
