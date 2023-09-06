@@ -48,7 +48,7 @@ class Report( ):
                      'cg_multiplicigy':'cgmultiplicity',
                      'number_of_sensors':'numsensors'}
     
-    def __init__( self, inputPath=None, grouping=None):
+    def __init__( self, inputPath=None, grouping=None, format=None):
         if inputPath is None:
             self.inputPath = None
         elif isinstance( inputPath, basestring ):
@@ -61,6 +61,7 @@ class Report( ):
         #initialization
         self._arr = None
         self.inputPath = inputPath
+        self.format = format
         #I want the grouping string to be all lower case, for later truth tests.  
         if grouping is not None:
             self.grouping = grouping.lower()
@@ -70,9 +71,112 @@ class Report( ):
         #load data?
         if self.inputPath is not None:
             #state files
-            if self.inputPath[-5:]=='state':
+            if self.inputPath[-5:]=='state' or self.format='state':
                 self.load_state( self.inputPath )
+            # TODO, add in none state file reading
+            if self.format=='json':
+                self.load_json( )
+            if self.format=='oneminute':
+                self.load_oneminute( )
+            if self.format=='csv':
+                self.load_csv( )
 
+    def load_json( self ):
+        ###
+        # if the input file isn't given, we'll read the first one we 
+        # have on hand.  
+        if self.inputPath is None and len(self.inFiles) > 0:
+            self.inputPath = self.inFiles[0]
+        elif self.inputPath is None:
+            raise( ValueError, 'No file given to read')
+        
+        ####
+        i = 0
+        with open(self.inputPath, 'r') as f:
+            for line in f:
+                jsonStr = line.strip().replace('\\','').replace('"{','{').replace('}"','}')
+                if self.grouping == 'flash' or self.grouping==None: # if grouping is not specified, default to flashes
+                    self.append( Flash(jsonStr,format='rawjson') )
+                elif self.grouping == 'pulse':
+                    # Extract the pulses from the flash
+                    jsonDict = json.loads( jsonStr )
+                    for pulse in jsonDict['pulses']:
+                        try:
+                            self.append(Pulse(str(pulse),format='rawjson'))
+                        except ValueError:
+                            # Probably loading in a python json string from lxlocate, which needs some extra re-formating to work
+                            #print(str(pulse).replace('\'','"'))
+                            self.append(Pulse(str(pulse).replace('\'','"'),format='rawjson'))
+                elif self.grouping == 'solution':
+                    # Extract the solutions from the flash
+                    #jsonDict = json.loads( jsonStr )
+                    print(jsonStr)
+                    self.append( Pulse(jsonStr,format='rawjson') )
+    
+    def load_oneminute(self ):
+        ###
+        # if the input file isn't given, we'll read the first one we 
+        # have on hand.
+        if self.inputPath is None and len(self.inFiles) > 0:
+            self.inputPath = self.inFiles[0]
+        elif self.inputPath is None:
+            raise( ValueError, 'No file given to read')
+        
+        if 'Portions' in self.inputPath:
+            # This is a pulse file
+            self.grouping='pulse'
+        else:
+            # This is a flash file
+            self.grouping='flash'
+        
+        i = 0
+        with open(self.inputPath, 'r') as f:
+            f.readline() # First line is the header, so move on
+            if self.grouping == 'pulse':
+                for line in f:
+                    self.append(Pulse(line, format='oneminute') )
+            if self.grouping == 'flash':
+                for line in f:
+                    self.append(Flash(line, format='oneminute') )
+        self.update()
+    
+    def load_csv(self ):
+        ###
+        # if the input file isn't given, we'll read the first one we 
+        # have on hand.
+        if self.inputPath is None and len(self.inFiles) > 0:
+            self.inputPath = self.inFiles[0]
+        elif self.inputPath is None:
+            raise( ValueError, 'No file given to read')
+        
+        if 'Pulse' in self.inputPath:
+            # This is a pulse file
+            self.grouping='pulse'
+        else:
+            # This is a flash file
+            self.grouping='flash'
+        
+        i = 0
+        with open(self.inputPath, 'r') as f:
+            f.readline() # First line is the header, so move on
+            if self.grouping == 'pulse':
+                for line in f:
+                    if line == '':
+                        # Passed an empty file
+                        break
+                    self.append(Pulse(line, format='csv',version=2) )
+                    i += 1
+            if self.grouping == 'flash':
+                for line in f:
+                    if line == '':
+                        # Passed an empty file
+                        break
+                    self.append(Flash(line, format='csv',version=1) )
+                    i += 1
+        if i > 0:
+            # Only update if anything was added
+            self.update()
+    
     def load_state(self, inFile ):
         #set input path
         self.inputPath = inFile
