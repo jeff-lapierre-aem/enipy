@@ -71,7 +71,7 @@ class Report( ):
         #load data?
         if self.inputPath is not None:
             #state files
-            if self.inputPath[-5:]=='state' or self.format='state':
+            if self.inputPath[-5:]=='state' or self.format=='state':
                 self.load_state( self.inputPath )
             # TODO, add in none state file reading
             if self.format=='json':
@@ -110,7 +110,7 @@ class Report( ):
                 elif self.grouping == 'solution':
                     # Extract the solutions from the flash
                     #jsonDict = json.loads( jsonStr )
-                    print(jsonStr)
+                    #print(jsonStr)
                     self.append( Pulse(jsonStr,format='rawjson') )
     
     def load_oneminute(self ):
