@@ -130,9 +130,17 @@ class LtgFile( ):
             # note, the size number here is little endian, unlike 
             # the rest of the message!  
             if self.ltg2:
-                arrivalEpoch, size, magic, messageType, messageVersionMajor, messageVersionMinor = struct.unpack( 'IHBBBB', f.read(10) )
+                try:
+                    arrivalEpoch, size, magic, messageType, messageVersionMajor, messageVersionMinor = struct.unpack( 'IHBBBB', f.read(10) )
+                 except:
+                    # Hit some bad message, skip
+                    continue
             else:
-                size, magic, messageType, messageVersionMajor, messageVersionMinor = struct.unpack( 'HBBBB', f.read(6) )
+                try:
+                    size, magic, messageType, messageVersionMajor, messageVersionMinor = struct.unpack( 'HBBBB', f.read(6) )
+                except:
+                    # Hit some bad message, skip
+                    continue
 
             # except:
             #     #somethings gone wrong, probably EOF
@@ -144,7 +152,11 @@ class LtgFile( ):
             # so, we'll catch the cases where that's not true
             if (version == [1,9,0]) or (version[0] != 1):
                 #we can still decode the stationID, but nothing more
-                stationID = string( f.read( 10 ).strip() )
+                try:
+                    stationID = string( f.read( 10 ).strip() )
+                except UnicodeDecodeError:
+                    # Ran into a bad LTG message, skip
+                    continue 
                 ###
                 # usually these files are the GPS data that the sensors send back, 
                 # there might maybe be 1 or 2 stations with very very old firmware versions
@@ -180,8 +192,12 @@ class LtgFile( ):
                 continue
             
             #in all other cases, we can do a little bit extra decoding of use
-            stationID       = string( f.read( 10 ).strip() ) #these are byte strings
-            epoch,          = struct.unpack( '>I', f.read(4) )
+            try:
+                stationID       = string( f.read( 10 ).strip() ) #these are byte strings
+                epoch,          = struct.unpack( '>I', f.read(4) )
+            except UnicodeDecodeError:
+                # Ran into a bad LTG message, skip
+                continue 
 
             #keep up on the baseTime
             if epoch < baseTime:
