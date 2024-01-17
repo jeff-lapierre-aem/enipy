@@ -132,7 +132,7 @@ class LtgFile( ):
             if self.ltg2:
                 try:
                     arrivalEpoch, size, magic, messageType, messageVersionMajor, messageVersionMinor = struct.unpack( 'IHBBBB', f.read(10) )
-                 except:
+                except:
                     # Hit some bad message, skip
                     continue
             else:
