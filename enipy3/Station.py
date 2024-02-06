@@ -47,7 +47,6 @@ class LocFile( ):
                 stationAlt = 0
             
             #expand the arrays and append
-            N = self.stationID.shape[0]
             self.stationID.append(stationID)
             self.stationLat.append(stationLat)
             self.stationLon.append(stationLon)
