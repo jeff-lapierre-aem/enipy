@@ -22,14 +22,14 @@ class LocFile( ):
         if isinstance( filelike, basestring ):
             #it's a string, try and open
             self.f = open( filelike, 'r' )
-        elif isinstance( filelike, file ):
+        elif isinstance( filelike, IOBase ):
             #then it's a file
             self.f = filelike
             
-        self.stationID = np.array( [], dtype='|S8' )
-        self.stationLat = np.array( [], dtype='float64' )
-        self.stationLon = np.array( [], dtype='float64' )
-        self.stationAlt = np.array( [], dtype='float64' )
+        self.stationID = list()
+        self.stationLat = list()
+        self.stationLon = list()
+        self.stationAlt = list()
         self.stations = {}
         
         lines = self.f.readlines()
@@ -48,17 +48,19 @@ class LocFile( ):
             
             #expand the arrays and append
             N = self.stationID.shape[0]
-            self.stationID.resize( [N+1] )
-            self.stationID[-1] = stationID
-            self.stationLat.resize( [N+1] )
-            self.stationLat[-1] = stationLat
-            self.stationLon.resize( [N+1] )
-            self.stationLon[-1] = stationLon
-            self.stationAlt.resize( [N+1] )
-            self.stationAlt[-1] = stationAlt
+            self.stationID.append(stationID)
+            self.stationLat.append(stationLat)
+            self.stationLon.append(stationLon)
+            self.stationAlt.append(stationAlt)
 
             #and the dictionary
             self.stations[stationID] = stationLat, stationLon
+            
+        # Convert from list to arrays
+        self.stationID = np.asarray(self.stationID)
+        self.stationLat = np.asarray(self.stationLat)
+        self.stationLon = np.asarray(self.stationLon)
+        self.stationAlt = np.asarray(self.stationAlt)
                         
     def close(self):
         self.f.close()	
