@@ -865,6 +865,8 @@ class LtgPacket( ):
             #these sizes are in the message sent by the lightning sensor, 
             #so the size is in network byte order, not little endian
             subSize, subMagic = struct.unpack( '>HB', S[i0:i0+3] )
+            if subSize==0:
+                raise ValueError(f"subSize is ZERO")
             if subMagic == 49:
                 #0x31 - HF data
                 try:
@@ -918,6 +920,8 @@ class LtgPacket( ):
                 continue
             i0 = 0
             subSize, subMagic = struct.unpack( '>HB', S[i0:i0+3] )
+            if subSize==0:
+                raise ValueError(f"subSize is ZERO")
             if subMagic == 54:
                 #0x36 - TOGA
                 #this is based on LF data
